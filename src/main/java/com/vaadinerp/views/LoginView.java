@@ -165,37 +165,6 @@ public class LoginView extends Div implements com.vaadin.flow.router.BeforeEnter
                 // Catatan: tidak ada tombol "Login with SSO". SSO dijalankan lewat auto-redirect di
                 // beforeEnter (/login -> /sso/login). Form ini hanya tampil pada /login?manual=1.
 
-                // ── Divider ──
-                Div divider = new Div();
-                divider.setWidthFull();
-                divider.getStyle()
-                                .set("border-top", "1px solid #e5e7eb")
-                                .set("margin", "24px 0 18px 0");
-                card.add(divider);
-
-                // ── Demo credentials info box ──
-                Div hintBox = new Div();
-                hintBox.setWidthFull();
-                hintBox.getStyle()
-                                .set("background", "#F0F6FF")
-                                .set("border-left", "3px solid #0070F2")
-                                .set("border-radius", "0 8px 8px 0")
-                                .set("padding", "14px 16px")
-                                .set("font-size", "0.8rem")
-                                .set("color", "#374151")
-                                .set("line-height", "1.6");
-
-                // hintBox.getElement().setProperty("innerHTML",
-                // "<div
-                // style='font-weight:600;color:#0070F2;margin-bottom:6px;font-size:0.72rem;letter-spacing:0.5px;text-transform:uppercase'>Akun
-                // Demo</div>"
-                // +
-                // "<div style='display:flex;gap:28px'>" +
-                // "<div><span style='font-weight:600'>admin</span> / admin"
-                // +
-                // "</div>");
-                // card.add(hintBox);
-
                 add(card);
 
                 // Penanda server non-produksi, di atas card supaya terlihat sebelum user mengetik password.
