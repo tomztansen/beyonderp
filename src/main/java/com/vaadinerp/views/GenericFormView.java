@@ -2712,19 +2712,26 @@ public class GenericFormView extends VerticalLayout implements HasUrlParameter<S
                                         java.util.Set<Object> ids = idsByLov.computeIfAbsent(lov.trim(),
                                                 k -> new java.util.HashSet<>());
                                         String s = v.toString().trim();
+                                        // Id yang labelnya sudah di cache tidak di-query lagi: panel ini dibangun
+                                        // ulang juga saat pindah tab atau dibuka ulang.
                                         if (s.contains(",")) {
                                             for (String part : s.split(",")) {
-                                                if (!part.trim().isEmpty()) {
+                                                if (!part.trim().isEmpty() && !com.vaadinerp.components.ComponentFactory
+                                                        .hasCachedLovLabel(lov, part)) {
                                                     ids.add(part.trim());
                                                 }
                                             }
-                                        } else {
+                                        } else if (!com.vaadinerp.components.ComponentFactory.hasCachedLovLabel(lov, v)) {
                                             ids.add(v);
                                         }
                                     }
                                 }
-                                idsByLov.forEach((lov, ids) -> com.vaadinerp.components.ComponentFactory
-                                        .primeLovLabelCache(lov, dynamicDataService.fetchLovLabelsBatch(lov, ids)));
+                                idsByLov.forEach((lov, ids) -> {
+                                    if (!ids.isEmpty()) {
+                                        com.vaadinerp.components.ComponentFactory.primeLovLabelCache(lov,
+                                                dynamicDataService.fetchLovLabelsBatch(lov, ids));
+                                    }
+                                });
                             }
 
                             com.vaadin.flow.component.grid.Grid<Map<String, Object>> childGrid = new com.vaadin.flow.component.grid.Grid<>();

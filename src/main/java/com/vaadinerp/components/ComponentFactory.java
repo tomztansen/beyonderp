@@ -459,6 +459,17 @@ public class ComponentFactory {
     }
 
     /**
+     * Apakah label untuk id ini sudah ada di cache (tanpa membuat cache baru). Dipakai supaya batch
+     * label hanya meng-query id yang belum tersimpan.
+     */
+    public static boolean hasCachedLovLabel(String lovCode, Object id) {
+        if (lovCode == null || lovCode.isBlank() || id == null)
+            return false;
+        com.github.benmanes.caffeine.cache.Cache<String, String> map = lovLabelCache.getIfPresent(lovCode.trim());
+        return map != null && map.getIfPresent(id.toString().trim()) != null;
+    }
+
+    /**
      * Isi cache label LOV dari hasil batch (satu query IN), supaya rendering grid
      * lewat formatFieldValueWithLov tidak lagi mencari label satu per satu per baris.
      * Label kosong sengaja dilewati: biar jalur lama (fallback code/name) yang menangani.
