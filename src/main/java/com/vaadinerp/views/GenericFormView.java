@@ -2694,12 +2694,55 @@ public class GenericFormView extends VerticalLayout implements HasUrlParameter<S
                                                 : detailFormMeta.getTableName();
                                 String childFkColumn = subformField.getFormula();
                                 childData = dynamicDataService.fetchDetailTableData(childTable, childFkColumn, pkValue);
+                                // Label LOV satu query per LOV, bukan satu per baris. Tanpa ini tiap baris anak
+                                // mencari labelnya sendiri (fetchLovRecord = 2 query); untuk LOV dari view berat
+                                // seperti v_production_serial itu ~4 detik per baris (booking 38 baris ~ 2,5 menit).
+                                java.util.Map<String, java.util.Set<Object>> idsByLov = new java.util.HashMap<>();
+                                for (FieldMeta childF : detailFormMeta.getFields()) {
+                                    if (!childF.isShowInGrid()) {
+                                        continue;
+                                    }
+                                    for (Map<String, Object> row : childData) {
+                                        String lov = com.vaadinerp.components.ComponentFactory.resolveLovCode(childF,
+                                                item, row);
+                                        Object v = getValueCaseInsensitive(row, childF.getFieldName());
+                                        if (lov == null || lov.isBlank() || v == null || v.toString().isBlank()) {
+                                            continue;
+                                        }
+                                        java.util.Set<Object> ids = idsByLov.computeIfAbsent(lov.trim(),
+                                                k -> new java.util.HashSet<>());
+                                        String s = v.toString().trim();
+                                        if (s.contains(",")) {
+                                            for (String part : s.split(",")) {
+                                                if (!part.trim().isEmpty()) {
+                                                    ids.add(part.trim());
+                                                }
+                                            }
+                                        } else {
+                                            ids.add(v);
+                                        }
+                                    }
+                                }
+                                idsByLov.forEach((lov, ids) -> com.vaadinerp.components.ComponentFactory
+                                        .primeLovLabelCache(lov, dynamicDataService.fetchLovLabelsBatch(lov, ids)));
                             }
 
                             com.vaadin.flow.component.grid.Grid<Map<String, Object>> childGrid = new com.vaadin.flow.component.grid.Grid<>();
                             childGrid.setHeight("250px");
                             childGrid.addThemeVariants(com.vaadin.flow.component.grid.GridVariant.LUMO_COMPACT,
                                     com.vaadin.flow.component.grid.GridVariant.LUMO_ROW_STRIPES);
+
+                            // Nomor baris seperti subform: dicocokkan per objek baris (bukan indexOf, yang
+                            // membandingkan isi Map), jadi nomor tetap melekat ke barisnya saat kolom diurutkan.
+                            java.util.Map<Map<String, Object>, Integer> lineNoOf = new java.util.IdentityHashMap<>();
+                            for (int i = 0; i < childData.size(); i++) {
+                                lineNoOf.put(childData.get(i), i + 1);
+                            }
+                            childGrid.addColumn(r -> {
+                                Integer n = lineNoOf.get(r);
+                                return n != null ? String.valueOf(n) : "";
+                            }).setHeader("#").setWidth("60px").setFlexGrow(0).setSortable(false).setResizable(false)
+                                    .setKey("_lineNo");
 
                             java.util.List<FieldMeta> sortedChildFields = new java.util.ArrayList<>(
                                     detailFormMeta.getFields());
@@ -2740,55 +2783,40 @@ public class GenericFormView extends VerticalLayout implements HasUrlParameter<S
                 }));
             }
 
+            // Ikon chevron digambar di browser (model.detailsOpened), jadi buka/tutup tidak perlu menyegarkan
+            // data provider. Dulu tiap klik memanggil refreshAll(): query hitung + halaman grid utama diulang
+            // dan satu komponen ikon dibuat di server untuk tiap baris.
             com.vaadin.flow.component.grid.Grid.Column<Map<String, Object>> expandCol = grid
-                    .addComponentColumn(item -> {
-                        com.vaadin.flow.component.icon.Icon toggleIcon = com.vaadin.flow.component.icon.VaadinIcon.CHEVRON_RIGHT
-                                .create();
-                        toggleIcon.setSize("10px");
-                        toggleIcon.getStyle().set("cursor", "pointer").set("color", "var(--lumo-primary-color)");
-
-                        boolean isExpanded = grid.isDetailsVisible(item);
-                        if (isExpanded) {
-                            toggleIcon = com.vaadin.flow.component.icon.VaadinIcon.CHEVRON_DOWN.create();
-                            toggleIcon.setSize("10px");
-                            toggleIcon.getStyle().set("cursor", "pointer").set("color", "var(--lumo-primary-color)");
-                        }
-
-                        com.vaadin.flow.component.icon.Icon finalIcon = toggleIcon;
-                        finalIcon.addClickListener(e -> {
-                            String pkCol = currentFormDef.getPrimaryKey() != null ? currentFormDef.getPrimaryKey()
-                                    : "id";
-                            boolean isSameRow = false;
-                            if (currentlyOpenDetailItem != null && item != null) {
-                                Object currentPk = currentlyOpenDetailItem.get(pkCol);
-                                Object newPk = item.get(pkCol);
-                                if (currentPk != null && currentPk.equals(newPk)) {
-                                    isSameRow = true;
+                    .addColumn(com.vaadin.flow.data.renderer.LitRenderer.<Map<String, Object>>of(
+                            "<vaadin-icon .icon=\"${model.detailsOpened ? 'vaadin:chevron-down' : 'vaadin:chevron-right'}\""
+                                    + " style=\"width:10px;height:10px;cursor:pointer;color:var(--lumo-primary-color)\""
+                                    + " @click=\"${toggle}\"></vaadin-icon>")
+                            .withFunction("toggle", item -> {
+                                String pkCol = currentFormDef.getPrimaryKey() != null ? currentFormDef.getPrimaryKey()
+                                        : "id";
+                                boolean isSameRow = false;
+                                if (currentlyOpenDetailItem != null && item != null) {
+                                    Object currentPk = currentlyOpenDetailItem.get(pkCol);
+                                    Object newPk = item.get(pkCol);
+                                    if (currentPk != null && currentPk.equals(newPk)) {
+                                        isSameRow = true;
+                                    }
                                 }
-                            }
 
-                            if (currentlyOpenDetailItem != null && !isSameRow) {
-                                grid.setDetailsVisible(currentlyOpenDetailItem, false);
-                            }
+                                if (currentlyOpenDetailItem != null && !isSameRow) {
+                                    grid.setDetailsVisible(currentlyOpenDetailItem, false);
+                                }
 
-                            boolean visible = !grid.isDetailsVisible(item);
-                            // Override Vaadin's internal state if it lost track due to refreshAll
-                            if (isSameRow) {
-                                visible = false;
-                            }
+                                boolean visible = !grid.isDetailsVisible(item);
+                                // Status Vaadin bisa terlepas dari baris yang sama setelah data dimuat ulang
+                                if (isSameRow) {
+                                    visible = false;
+                                }
 
-                            grid.setDetailsVisible(item, visible);
-
-                            if (visible) {
-                                currentlyOpenDetailItem = item;
-                            } else {
-                                currentlyOpenDetailItem = null;
-                            }
-                            // Refresh data provider to update other rows' buttons if needed
-                            grid.getDataProvider().refreshAll();
-                        });
-                        return finalIcon;
-                    }).setHeader("").setWidth("18px").setFlexGrow(0).setFrozen(false);
+                                grid.setDetailsVisible(item, visible);
+                                currentlyOpenDetailItem = visible ? item : null;
+                            }))
+                    .setHeader("").setWidth("18px").setFlexGrow(0).setFrozen(false);
 
             java.util.List<com.vaadin.flow.component.grid.Grid.Column<Map<String, Object>>> cols = new java.util.ArrayList<>();
             cols.add(expandCol);
