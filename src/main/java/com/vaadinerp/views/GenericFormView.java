@@ -2116,7 +2116,11 @@ public class GenericFormView extends VerticalLayout implements HasUrlParameter<S
 
         com.vaadin.flow.component.html.Anchor btnExportExcel = com.vaadinerp.components.StandardGridUtils
                 .createExportExcelButton(grid, currentFormCode != null ? currentFormCode + "_export" : "data_export",
-                        colGetterMap);
+                        colGetterMap,
+                        () -> com.vaadinerp.service.XlsxExport.allRows(
+                                () -> dynamicDataService.countGridData(currentFormDef, effectiveFilters()),
+                                max -> dynamicDataService.fetchGridDataPaged(currentFormDef, 0, max,
+                                        effectiveFilters(), currentSortField, currentSortDir)));
 
         com.vaadin.flow.component.checkbox.Checkbox cbPilihSemuaHalIni = new com.vaadin.flow.component.checkbox.Checkbox();
         com.vaadin.flow.component.html.Span lblPilihSemuaHalIni = new com.vaadin.flow.component.html.Span(

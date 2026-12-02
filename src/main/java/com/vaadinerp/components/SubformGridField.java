@@ -1894,7 +1894,7 @@ public class SubformGridField extends CustomField<List<Map<String, Object>>> {
     /** Adds a frozen line number column at the first position */
     private void addLineNoColumn() {
         if (lineNoCol != null) return;
-        lineNoCol = grid.addColumn(item -> {
+        java.util.function.Function<Map<String, Object>, String> lineNo = item -> {
             // Cocokkan berdasarkan identitas, bukan items.indexOf (equals membandingkan isi tiap Map baris:
             // puluhan ribu baris jadi lambat, dan dua baris yang isinya sama mendapat nomor yang sama).
             for (int i = 0; i < items.size(); i++) {
@@ -1903,13 +1903,15 @@ public class SubformGridField extends CustomField<List<Map<String, Object>>> {
                 }
             }
             return "";
-        }).setHeader("#")
+        };
+        lineNoCol = grid.addColumn(lineNo::apply).setHeader("#")
           .setWidth("60px")
           .setFlexGrow(0)
           .setFrozen(false)
           .setSortable(false)
           .setResizable(false)
           .setKey("_lineNo");
+        colGetterMap.put(lineNoCol, lineNo); // tanpa ini nomor baris terekspor kosong
         // Move to first position
         List<Grid.Column<Map<String, Object>>> allCols = new ArrayList<>(grid.getColumns());
         allCols.remove(lineNoCol);

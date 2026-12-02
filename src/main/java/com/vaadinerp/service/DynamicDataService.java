@@ -4909,28 +4909,25 @@ public class DynamicDataService {
                 ? " (" + validateAndSanitizeSelectQuery(tableName) + ") AS sub "
                 : getLovQualifiedTableName(tableName);
 
-        StringBuilder inClause = new StringBuilder();
-        List<Object> inArgs = new ArrayList<>();
-        for (Object id : ids) {
-            if (inClause.length() > 0) inClause.append(", ");
-            inClause.append("?");
-            inArgs.add(id); // Gunakan tipe asli (Integer/Long/String) agar index DB berjalan
-        }
-
-        String lovSql = "SELECT CAST(" + valCol + " AS TEXT) AS val, " + lblCol + " AS lbl FROM "
-                + lovTableSql + " WHERE " + valCol + " IN (" + inClause + ")";
-
-        try {
-            List<Map<String, Object>> lovData = jdbcTemplate.queryForList(lovSql, inArgs.toArray());
-            for (Map<String, Object> lovRow : lovData) {
-                Object v = getCaseInsensitiveValue(lovRow, "val");
-                Object l = getCaseInsensitiveValue(lovRow, "lbl");
-                if (v != null && l != null) {
-                    idToLabelMap.put(v.toString(), l.toString());
+        // PostgreSQL membatasi 65.535 parameter per query; ekspor semua baris bisa membawa lebih banyak id.
+        List<Object> allIds = new ArrayList<>(ids); // tipe asli (Integer/Long/String) agar index DB berjalan
+        for (int from = 0; from < allIds.size(); from += 30_000) {
+            List<Object> inArgs = allIds.subList(from, Math.min(from + 30_000, allIds.size()));
+            String lovSql = "SELECT CAST(" + valCol + " AS TEXT) AS val, " + lblCol + " AS lbl FROM "
+                    + lovTableSql + " WHERE " + valCol + " IN ("
+                    + String.join(", ", java.util.Collections.nCopies(inArgs.size(), "?")) + ")";
+            try {
+                List<Map<String, Object>> lovData = jdbcTemplate.queryForList(lovSql, inArgs.toArray());
+                for (Map<String, Object> lovRow : lovData) {
+                    Object v = getCaseInsensitiveValue(lovRow, "val");
+                    Object l = getCaseInsensitiveValue(lovRow, "lbl");
+                    if (v != null && l != null) {
+                        idToLabelMap.put(v.toString(), l.toString());
+                    }
                 }
+            } catch (Exception ex) {
+                System.err.println("Error batch fetching LOV labels for LOV " + lovCode + ": " + ex.getMessage());
             }
-        } catch (Exception ex) {
-            System.err.println("Error batch fetching LOV labels for LOV " + lovCode + ": " + ex.getMessage());
         }
         return idToLabelMap;
     }

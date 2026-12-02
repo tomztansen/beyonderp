@@ -2150,7 +2150,17 @@ public class GenericMasterDetailFormView extends VerticalLayout implements HasUr
         com.vaadin.flow.component.html.Anchor btnExportMasterExcel = com.vaadinerp.components.StandardGridUtils
                 .createExportExcelButton(masterGrid,
                         currentFormCode != null ? currentFormCode + "_master_export" : "master_export",
-                        masterColGetterMap);
+                        masterColGetterMap,
+                        () -> {
+                            java.util.List<Map<String, Object>> rows = com.vaadinerp.service.XlsxExport.allRows(
+                                    () -> dynamicDataService.countGridData(currentFormDef, filterValues),
+                                    max -> dynamicDataService.fetchGridDataPaged(currentFormDef, 0, max,
+                                            filterValues, currentSortField, currentSortDir));
+                            // Tanpa ini kolom pilihan di-query satu per satu untuk tiap nilai.
+                            com.vaadinerp.components.ComponentFactory.primeLovLabelCache(currentFormDef.getFields(),
+                                    rows);
+                            return rows;
+                        });
         masterGridToolbar.setAlignItems(com.vaadin.flow.component.orderedlayout.FlexComponent.Alignment.CENTER);
         masterGridToolbar.getStyle().set("flex-wrap", "nowrap").set("overflow-x", "auto");
         masterGridToolbar.add(sectionTitle, boxHalIni, boxAll, btnExportMasterExcel, btnResetMasterGrid);

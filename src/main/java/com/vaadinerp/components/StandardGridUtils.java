@@ -18,6 +18,7 @@ import com.vaadin.flow.component.html.Anchor;
 import com.vaadin.flow.data.value.ValueChangeMode;
 import com.vaadin.flow.server.streams.DownloadHandler;
 import com.vaadin.flow.server.streams.DownloadResponse;
+import com.vaadinerp.service.XlsxExport;
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
@@ -733,8 +734,8 @@ public class StandardGridUtils {
     /**
      * Membuat tombol Export Excel (berupa Anchor yang mengemas Button) untuk Grid
      * apapun.
-     * Mengunduh isi Grid beserta header dalam format Excel CSV (UTF-8 BOM) yang
-     * siap dibuka di Microsoft Excel.
+     * Mengunduh isi Grid beserta header sebagai file .xlsx (lihat XlsxExport):
+     * teks tetap teks, angka tetap angka, tanggal tetap tanggal.
      */
     public static <T> Anchor createExportExcelButton(Grid<T> grid, String fileNamePrefix) {
         return createExportExcelButton(grid, fileNamePrefix, null);
@@ -742,16 +743,21 @@ public class StandardGridUtils {
 
     public static <T> Anchor createExportExcelButton(Grid<T> grid, String fileNamePrefix,
             Map<Grid.Column<T>, Function<T, String>> colGetterMap) {
+        return createExportExcelButton(grid, fileNamePrefix, colGetterMap, null);
+    }
+
+    /**
+     * allRows: untuk grid berhalaman (datanya tidak ada di memori), dipanggil saat tidak ada baris terpilih
+     * untuk mengambil semua baris sesuai filter. Null = baca isi grid.
+     */
+    public static <T> Anchor createExportExcelButton(Grid<T> grid, String fileNamePrefix,
+            Map<Grid.Column<T>, Function<T, String>> colGetterMap, Supplier<List<T>> allRows) {
         Button btnExport = new com.vaadinerp.components.SafeButton("Export Excel", VaadinIcon.FILE_TABLE.create());
         btnExport.addThemeVariants(ButtonVariant.LUMO_SUCCESS, ButtonVariant.LUMO_TERTIARY, ButtonVariant.LUMO_SMALL);
         btnExport.getStyle().set("cursor", "pointer");
 
         DownloadHandler downloadHandler = DownloadHandler.fromInputStream(event -> {
             try {
-                StringBuilder sb = new StringBuilder();
-                // Sep directive for Excel recognition of comma delimiter across locales
-                sb.append("sep=,\r\n");
-
                 List<Grid.Column<T>> columns = new ArrayList<>();
                 List<String> headers = new ArrayList<>();
 
@@ -767,19 +773,14 @@ public class StandardGridUtils {
                     headers.add(headerText != null && !headerText.trim().isEmpty() ? headerText.trim() : key);
                 }
 
-                // Header Row
-                for (int i = 0; i < headers.size(); i++) {
-                    sb.append(escapeCsv(headers.get(i)));
-                    if (i < headers.size() - 1)
-                        sb.append(",");
-                }
-                sb.append("\r\n");
-
                 // Data Rows
                 List<T> items = new ArrayList<>();
                 Set<T> selected = grid.getSelectedItems();
                 if (selected != null && !selected.isEmpty()) {
                     items.addAll(selected);
+                } else if (allRows != null) {
+                    // Filter dan hak akses dibaca dari state view dan sesi: jalankan di bawah kunci sesi.
+                    event.getUI().accessSynchronously(() -> items.addAll(allRows.get()));
                 } else {
                     try {
                         grid.getListDataView().getItems().forEach(items::add);
@@ -793,37 +794,26 @@ public class StandardGridUtils {
                     }
                 }
 
-                for (T item : items) {
-                    if (item == null)
-                        continue;
-                    for (int i = 0; i < columns.size(); i++) {
-                        Grid.Column<T> col = columns.get(i);
-                        String val = extractCellValue(item, col, colGetterMap);
-                        sb.append(escapeCsv(val));
-                        if (i < columns.size() - 1)
-                            sb.append(",");
-                    }
-                    sb.append("\r\n");
-                }
+                // Baris Excel dibuat saat ditulis, supaya data besar tidak digandakan di memori.
+                Iterable<List<XlsxExport.Value>> rows = () -> items.stream()
+                        .filter(java.util.Objects::nonNull)
+                        .map(item -> exportRow(item, columns, colGetterMap))
+                        .iterator();
 
-                byte[] bytes = sb.toString().getBytes(StandardCharsets.UTF_8);
-                byte[] bom = new byte[] { (byte) 0xEF, (byte) 0xBB, (byte) 0xBF };
-                byte[] finalBytes = new byte[bom.length + bytes.length];
-                System.arraycopy(bom, 0, finalBytes, 0, bom.length);
-                System.arraycopy(bytes, 0, finalBytes, bom.length, bytes.length);
-
-                String exportFileName = fileNamePrefix + "_" + System.currentTimeMillis() + ".csv";
+                byte[] finalBytes = XlsxExport.build(headers, rows);
+                String exportFileName = fileNamePrefix + "_" + System.currentTimeMillis() + ".xlsx";
                 return new DownloadResponse(
                         new ByteArrayInputStream(finalBytes),
                         exportFileName,
-                        "text/csv",
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                         finalBytes.length);
             } catch (Exception e) {
-                byte[] errBytes = "Error exporting data".getBytes(StandardCharsets.UTF_8);
+                byte[] errBytes = (e instanceof XlsxExport.Rejected ? e.getMessage() : "Error exporting data")
+                        .getBytes(StandardCharsets.UTF_8);
                 return new DownloadResponse(
                         new ByteArrayInputStream(errBytes),
-                        "error.csv",
-                        "text/csv",
+                        "error.txt",
+                        "text/plain",
                         errBytes.length);
             }
         });
@@ -832,11 +822,11 @@ public class StandardGridUtils {
             Set<T> sel = grid.getSelectedItems();
             if (sel != null && !sel.isEmpty()) {
                 com.vaadin.flow.component.notification.Notification.show(
-                        "Mengekspor " + sel.size() + " baris terpilih ke Excel...", 2500,
+                        "Exporting " + sel.size() + " selected rows to Excel...", 2500,
                         com.vaadin.flow.component.notification.Notification.Position.BOTTOM_END);
             } else {
                 com.vaadin.flow.component.notification.Notification.show(
-                        "Mengekspor seluruh data yang tampil ke Excel...", 2000,
+                        "Exporting all rows to Excel...", 2000,
                         com.vaadin.flow.component.notification.Notification.Position.BOTTOM_END);
             }
         });
@@ -847,54 +837,61 @@ public class StandardGridUtils {
         return anchor;
     }
 
-    @SuppressWarnings("unchecked")
+    private static <T> List<XlsxExport.Value> exportRow(T item, List<Grid.Column<T>> columns,
+            Map<Grid.Column<T>, Function<T, String>> colGetterMap) {
+        List<XlsxExport.Value> row = new ArrayList<>(columns.size());
+        for (Grid.Column<T> col : columns) {
+            String val = extractCellValue(item, col, colGetterMap);
+            Object raw = "_lineNo".equals(col.getKey()) && !val.isEmpty()
+                    ? Integer.valueOf(val)
+                    : rawValue(item, col.getKey());
+            row.add(new XlsxExport.Value(val, raw));
+        }
+        return row;
+    }
+
     private static <T> String extractCellValue(T item, Grid.Column<T> col,
             Map<Grid.Column<T>, Function<T, String>> colGetterMap) {
         if (colGetterMap != null && colGetterMap.containsKey(col) && colGetterMap.get(col) != null) {
             String res = colGetterMap.get(col).apply(item);
             return res != null ? res : "";
         }
+        Object val = rawValue(item, col.getKey());
+        return val != null ? val.toString() : "";
+    }
+
+    /** Nilai mentah kolom: isi Map (nama tidak peka huruf besar/kecil), getter, atau field. */
+    @SuppressWarnings("unchecked")
+    private static Object rawValue(Object item, String key) {
+        if (key == null) {
+            return null;
+        }
         if (item instanceof Map) {
-            String key = col.getKey();
-            if (key != null) {
-                Object val = ((Map<String, Object>) item).get(key);
-                if (val == null) {
-                    for (Map.Entry<String, Object> entry : ((Map<String, Object>) item).entrySet()) {
-                        if (entry.getKey() != null && entry.getKey().equalsIgnoreCase(key)) {
-                            val = entry.getValue();
-                            break;
-                        }
+            Object val = ((Map<String, Object>) item).get(key);
+            if (val == null) {
+                for (Map.Entry<String, Object> entry : ((Map<String, Object>) item).entrySet()) {
+                    if (entry.getKey() != null && entry.getKey().equalsIgnoreCase(key)) {
+                        val = entry.getValue();
+                        break;
                     }
                 }
-                return val != null ? val.toString() : "";
             }
-        } else {
-            String key = col.getKey();
-            if (key != null && !key.trim().isEmpty()) {
+            return val;
+        }
+        if (!key.trim().isEmpty()) {
+            try {
+                String getterName = "get" + key.substring(0, 1).toUpperCase() + key.substring(1);
+                return item.getClass().getMethod(getterName).invoke(item);
+            } catch (Exception ignored) {
                 try {
-                    String getterName = "get" + key.substring(0, 1).toUpperCase() + key.substring(1);
-                    java.lang.reflect.Method method = item.getClass().getMethod(getterName);
-                    Object val = method.invoke(item);
-                    return val != null ? val.toString() : "";
-                } catch (Exception ignored) {
-                    try {
-                        java.lang.reflect.Field field = item.getClass().getDeclaredField(key);
-                        field.setAccessible(true);
-                        Object val = field.get(item);
-                        return val != null ? val.toString() : "";
-                    } catch (Exception ignored2) {
-                    }
+                    java.lang.reflect.Field field = item.getClass().getDeclaredField(key);
+                    field.setAccessible(true);
+                    return field.get(item);
+                } catch (Exception ignored2) {
                 }
             }
         }
-        return "";
-    }
-
-    private static String escapeCsv(String str) {
-        if (str == null)
-            return "";
-        String s = str.replace("\"", "\"\"");
-        return "\"" + s + "\"";
+        return null;
     }
 
     public static <T> void attachSelectAllHeader(Grid<T> grid,

@@ -474,6 +474,24 @@ public class ComponentFactory {
         });
     }
 
+    /** Isi cache label dari kolom <field>_label yang sudah disisipkan fetchGridDataPaged. */
+    public static void primeLovLabelCache(java.util.List<FieldMeta> fields, java.util.List<Map<String, Object>> rows) {
+        for (FieldMeta field : fields) {
+            if (field.getLovCode() == null || field.getLovCode().isBlank()) {
+                continue;
+            }
+            Map<String, String> idToLabel = new java.util.HashMap<>();
+            for (Map<String, Object> row : rows) {
+                Object id = getCaseInsensitiveVal(row, field.getFieldName());
+                Object label = row.get(field.getFieldName() + "_label");
+                if (id != null && label != null) {
+                    idToLabel.put(id.toString(), label.toString());
+                }
+            }
+            primeLovLabelCache(field.getLovCode(), idToLabel);
+        }
+    }
+
     // ================= LOV Switch =================
     // meta_field.lov_switch = {"source":"header.x" | "detail.x", "map":{"NILAI":"LOV_CODE"}}.
     // LOV field berganti menurut nilai sumber; lov_code biasa tetap jadi default.
