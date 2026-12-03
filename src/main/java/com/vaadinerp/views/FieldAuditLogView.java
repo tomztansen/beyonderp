@@ -301,12 +301,9 @@ public class FieldAuditLogView extends VerticalLayout {
                 filterFieldName.getValue(),
                 filterActionBy.getValue(),
                 500);
-        
-        // Filter out DELETE actions as requested
-        logs = logs.stream()
-                .filter(row -> row.get("action_type") == null || !"DELETE".equalsIgnoreCase(row.get("action_type").toString()))
-                .collect(java.util.stream.Collectors.toList());
-        
+
+        // Baris DELETE sudah dibuang di query (fetchFieldAuditLogs), sebelum batas 500.
+
         grid.setItems(logs);
         recordCountBadge.setText("Total: " + logs.size() + " log perubahan (Limit 500)");
     }

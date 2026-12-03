@@ -3044,7 +3044,10 @@ public class DynamicDataService {
     public List<Map<String, Object>> fetchFieldAuditLogs(String filterFormCode, String filterTableName,
             String filterRecordId, String filterFieldName, String filterActionBy, int limit) {
         ensureFieldAuditTableExists();
-        StringBuilder sql = new StringBuilder("SELECT * FROM sys_field_audit WHERE 1=1 ");
+        // DELETE dibuang di query, SEBELUM LIMIT: dulu dibuang di layar sesudah LIMIT, sehingga 500 baris terbaru
+        // yang hampir semuanya DELETE hanya menyisakan beberapa catatan perubahan.
+        StringBuilder sql = new StringBuilder(
+                "SELECT * FROM sys_field_audit WHERE (action_type IS NULL OR UPPER(action_type) <> 'DELETE') ");
         List<Object> args = new ArrayList<>();
 
         if (filterFormCode != null && !filterFormCode.trim().isEmpty()) {
