@@ -188,6 +188,8 @@ public class SubformGridField extends CustomField<List<Map<String, Object>>> {
     private Map<String, Object> editingItem;
 
     private final Map<String, FilterCriteria> filterValues = new HashMap<>();
+    /** Kolom -> aksi mengosongkan kotak filternya, diisi saat baris filter dibangun. */
+    private final Map<String, Runnable> filterResets = new HashMap<>();
     private final Map<Grid.Column<Map<String, Object>>, String> columnToFieldNameMap = new HashMap<>();
     private final Map<Grid.Column<Map<String, Object>>, java.util.function.Function<Map<String, Object>, String>> colGetterMap = new java.util.concurrent.ConcurrentHashMap<>();
     private final Map<String, java.util.function.Function<Map<String, Object>, String>> fieldNameToGetterMap = new HashMap<>();
@@ -481,7 +483,10 @@ public class SubformGridField extends CustomField<List<Map<String, Object>>> {
             }
         });
 
-        toolbar.add(btnAdd, btnDelete, btnClearSelection, extraActionsContainer);
+        Button btnClearFilter = new Button("Clear Filter", VaadinIcon.CLOSE_CIRCLE_O.create(), e -> clearFilters());
+        btnClearFilter.addThemeVariants(ButtonVariant.LUMO_TERTIARY, ButtonVariant.LUMO_SMALL);
+
+        toolbar.add(btnAdd, btnDelete, btnClearSelection, btnClearFilter, extraActionsContainer);
 
         refreshExtraActions();
 
@@ -634,6 +639,7 @@ public class SubformGridField extends CustomField<List<Map<String, Object>>> {
                             : new HashMap<>();
                     DynamicPickerPopupDialog dlg = new DynamicPickerPopupDialog(act, dataService, headerBean,
                             selectedRecords -> {
+                                clearFilters();
                                 for (Map<String, Object> srcRec : selectedRecords) {
                                     Map<String, Object> newRow = new HashMap<>();
                                     newRow.put("_tempId", java.util.UUID.randomUUID().toString());
@@ -708,6 +714,7 @@ public class SubformGridField extends CustomField<List<Map<String, Object>>> {
                                                 : new HashMap<>();
                                 DynamicPickerPopupDialog dlg = new DynamicPickerPopupDialog(act, dataService, headerBean,
                                         selectedRecords -> {
+                                            clearFilters();
                                             for (Map<String, Object> srcRec : selectedRecords) {
                                                 Map<String, Object> newRow = new HashMap<>();
                                                 newRow.put("_tempId", java.util.UUID.randomUUID().toString());
@@ -765,6 +772,7 @@ public class SubformGridField extends CustomField<List<Map<String, Object>>> {
             if (grid.getEditor().isOpen()) {
                 grid.getEditor().cancel();
             }
+            clearFilters();
             Map<String, Object> newRow = new HashMap<>();
             newRow.put("_tempId", java.util.UUID.randomUUID().toString());
 
@@ -887,6 +895,15 @@ public class SubformGridField extends CustomField<List<Map<String, Object>>> {
                 Notification.show("Please select a detail row first.", 3000, Notification.Position.MIDDLE);
             }
         });
+    }
+
+    /**
+     * Kosongkan semua filter header. Dipakai tombol Clear Filter, saat data record dimuat, dan sebelum baris
+     * ditambahkan: tanpa ini filter lama menyembunyikan baris record lain atau baris yang baru dibuat.
+     */
+    private void clearFilters() {
+        filterResets.values().forEach(Runnable::run);
+        applyFilters();
     }
 
     private void applyFilters() {
@@ -1346,6 +1363,7 @@ public class SubformGridField extends CustomField<List<Map<String, Object>>> {
 
         // 2. Setup Header Filter Row
         HeaderRow filterRow = grid.appendHeaderRow();
+        filterResets.clear();
         columnsMap.forEach((fieldName, col) -> {
             FilterCriteria criteria = new FilterCriteria();
             filterValues.put(fieldName, criteria);
@@ -1371,6 +1389,10 @@ public class SubformGridField extends CustomField<List<Map<String, Object>>> {
                 filterCombo.setPrefixComponent(filterButton);
 
                 criteria.operator = "Equals";
+                filterResets.put(fieldName, () -> {
+                    filterCombo.clear();
+                    criteria.value = "";
+                });
 
                 filterCombo.addValueChangeListener(e -> {
                     if (grid.getEditor().isOpen()) {
@@ -1397,7 +1419,8 @@ public class SubformGridField extends CustomField<List<Map<String, Object>>> {
                                 grid.getEditor().cancel();
                             }
                             applyFilters();
-                        }));
+                        },
+                        reset -> filterResets.put(fieldName, reset)));
             } else {
                 TextField filterField = new TextField();
                 filterField.setPlaceholder("Filter...");
@@ -1427,6 +1450,13 @@ public class SubformGridField extends CustomField<List<Map<String, Object>>> {
                         filterField.setReadOnly(false);
                     }
                 };
+
+                filterResets.put(fieldName, () -> {
+                    criteria.operator = "Contains";
+                    criteria.value = "";
+                    applyOperatorUI.run(); // lepas readonly sisa operator Blank / Not blank
+                    filterField.clear();
+                });
 
                 com.vaadin.flow.component.ComponentEventListener<com.vaadin.flow.component.ClickEvent<MenuItem>> listener = event -> {
                     if (event.getSource().getText() != null) {
@@ -2128,7 +2158,7 @@ public class SubformGridField extends CustomField<List<Map<String, Object>>> {
         if (currentSort != null && !currentSort.isEmpty()) {
             grid.sort(currentSort);
         }
-        applyFilters();
+        clearFilters();
     }
 
     /**
