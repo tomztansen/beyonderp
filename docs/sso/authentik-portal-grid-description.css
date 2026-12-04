@@ -1,0 +1,86 @@
+/* Growth Steel Group - Portal SSO: deskripsi aplikasi tampil di tile grid.
+   Cara kerja (Authentik 2026.8.5, web/src/user/LibraryApplication/CardMenu.ts): teks deskripsi SELALU ada di setiap kartu,
+   di dalam menu titik tiga (<menu popover part="card-header-actions-menu">) yang disembunyikan. Selama menu TERTUTUP,
+   CSS ini menampilkannya sebagai keterangan kecil di bawah nama aplikasi (maks. 2 baris). Saat titik tiga diklik,
+   menu tampil seperti biasa (aturan di bawah hanya berlaku untuk :not(:popover-open)).
+   - Publisher dan "Edit application..." (khusus admin) tetap tersembunyi di tile.
+   - Keterangan tidak menangkap klik (pointer-events: none): klik tetap membuka aplikasi.
+   - Hanya aktif bila data-anchor-strategy="anchor-position" (Chrome/Edge/Firefox baru). Browser lain: tile tanpa deskripsi, tidak rusak.
+   - Tampilan list dan layar HP (Authentik memaksa list di bawah 768px) tidak tersentuh.
+   Dipasang sebagai blok terpisah setelah CSS grid. Periksa ulang setiap upgrade Authentik. */
+
+/* kartu sedikit lebih tinggi supaya ada ruang 2 baris keterangan */
+[part="app-list"][data-anchor-strategy="anchor-position"]:not([data-view-mode="list"]) {
+  --app-icon-offset: 2.4rem;
+}
+
+[part="app-list"][data-anchor-strategy="anchor-position"]:not([data-view-mode="list"]) [part="card-wrapper"] {
+  aspect-ratio: 5 / 6;
+}
+
+/* judul naik sedikit, memberi tempat keterangan di bawahnya */
+[part="app-list"][data-anchor-strategy="anchor-position"]:not([data-view-mode="list"]) .card-header-aspect-wrapper {
+  padding-block-end: 2.6rem !important;
+}
+
+/* wadah titik tiga menutupi seluruh kartu (tanpa menangkap klik), tombolnya tetap di kanan atas */
+[part="app-list"][data-anchor-strategy="anchor-position"]:not([data-view-mode="list"]) [part="card-header-actions"] {
+  inset: 0 !important;
+  pointer-events: none;
+}
+
+[part="app-list"][data-anchor-strategy="anchor-position"]:not([data-view-mode="list"]) [part="card-header-actions-button"] {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-end: 0;
+  pointer-events: auto;
+}
+
+/* menu TERTUTUP -> keterangan statis di bawah kartu */
+[part="app-list"][data-anchor-strategy="anchor-position"]:not([data-view-mode="list"]) [part="card-header-actions-menu"]:not(:popover-open) {
+  display: block !important;
+  position: absolute !important;
+  inset: auto 0.75rem 0.7rem 0.75rem !important;
+  width: auto !important;
+  min-width: 0 !important;
+  max-width: none !important;
+  height: auto !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  filter: none !important;
+  transform: none !important;
+  overflow: hidden !important;
+  pointer-events: none !important;
+  z-index: 1;
+}
+
+[part="app-list"][data-anchor-strategy="anchor-position"]:not([data-view-mode="list"]) [part="card-header-actions-menu"]:not(:popover-open) :is(ak-divider, [part="card-header-action-publisher"], li:has(> a)) {
+  display: none !important;
+}
+
+[part="app-list"][data-anchor-strategy="anchor-position"]:not([data-view-mode="list"]) [part="card-header-actions-menu"]:not(:popover-open) li {
+  margin: 0;
+  padding: 0;
+}
+
+[part="app-list"][data-anchor-strategy="anchor-position"]:not([data-view-mode="list"]) [part="card-header-actions-menu"]:not(:popover-open) [part="card-header-action"] {
+  padding: 0 !important;
+  background: transparent !important;
+}
+
+[part="app-list"][data-anchor-strategy="anchor-position"]:not([data-view-mode="list"]) [part="card-header-actions-menu"]:not(:popover-open) [part="card-header-action-description"] {
+  margin: 0 !important;
+  font-size: 0.72rem;
+  line-height: 1.3;
+  text-align: center;
+  color: var(--pf-global--Color--200, #6a6e73);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}

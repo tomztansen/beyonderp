@@ -1,0 +1,80 @@
+/* Growth Steel Group - Portal SSO, tampilan grid (tile).
+   Dipasang di Authentik: Customization -> Brands -> Custom CSS (ditambahkan SETELAH CSS login, jangan diganti).
+   Aman: hanya menyentuh elemen daftar aplikasi lewat atribut part="..." (card, card-title, app-group-header, app-list).
+   Halaman login, admin, dan tampilan list tidak tersentuh. Warna latar kartu tidak dipaksa, jadi tema terang/gelap tetap benar.
+   Dicek terhadap kode portal Authentik 2026.8.5 (web/src/user/LibraryPage/ApplicationList.css). Nama part bisa berubah di versi lain.
+   JANGAN beri overflow:hidden pada kartu: di browser tanpa anchor positioning (strategi "fallback") menu titik tiga
+   tampil di dalam kartu dan akan terpotong. Garis aksen dibuat dengan inset box-shadow yang otomatis mengikuti sudut. */
+
+/* ---------- Kartu ---------- */
+[part="app-list"]:not([data-view-mode="list"]) {
+  gap: 1.25rem !important;
+}
+
+[part="app-list"]:not([data-view-mode="list"]) [part="card"] {
+  border: 1px solid var(--pf-global--BorderColor--100) !important;
+  border-radius: 18px !important;
+  box-shadow: 0 1px 2px rgba(24, 66, 143, 0.06), 0 6px 18px rgba(24, 66, 143, 0.07) !important;
+  transition: transform 160ms ease, box-shadow 160ms ease, border-color 160ms ease !important;
+}
+
+/* fokus keyboard selalu terlihat (aksesibilitas); efek hover hanya untuk perangkat yang punya kursor,
+   supaya di layar sentuh tidak "menempel" setelah diketuk */
+[part="app-list"]:not([data-view-mode="list"]) [part="card"]:focus-within {
+  border-color: #18428f !important;
+  box-shadow: 0 0 0 2px rgba(24, 66, 143, 0.35) !important;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  /* garis biru 4px di atas (inset shadow) + bayangan angkat */
+  [part="app-list"]:not([data-view-mode="list"]) [part="card"]:hover {
+    transform: translateY(-4px);
+    border-color: #18428f !important;
+    box-shadow: inset 0 4px 0 #18428f, 0 12px 28px rgba(24, 66, 143, 0.2) !important;
+  }
+}
+
+/* layar kecil: jarak dan sudut lebih ringkas (Authentik biasanya memaksa tampilan list di bawah 768px,
+   jadi ini hanya jaring pengaman bila grid tetap tampil) */
+@media (max-width: 767px) {
+  [part="app-list"]:not([data-view-mode="list"]) {
+    gap: 0.75rem !important;
+  }
+  [part="app-list"]:not([data-view-mode="list"]) [part="card"] {
+    border-radius: 14px !important;
+    box-shadow: 0 1px 2px rgba(24, 66, 143, 0.08) !important;
+  }
+  [part="app-list"]:not([data-view-mode="list"]) [part="card-title"] {
+    font-size: 0.85rem;
+  }
+}
+
+/* ---------- Judul aplikasi ---------- */
+[part="app-list"]:not([data-view-mode="list"]) [part="card-title"] {
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  -webkit-text-stroke-width: 0 !important;
+}
+
+[part="app-list"]:not([data-view-mode="list"]) [part="card-header"]:hover .pf-c-card__title {
+  text-decoration: none !important;
+}
+
+/* ---------- Judul grup ---------- */
+[part="app-group-header"] {
+  color: #18428f;
+  font-weight: 700;
+  font-size: 0.8rem;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+
+/* ---------- Hormati pengguna yang mematikan animasi ---------- */
+@media (prefers-reduced-motion: reduce) {
+  [part="app-list"] [part="card"] {
+    transition: none !important;
+  }
+  [part="app-list"] [part="card"]:hover {
+    transform: none !important;
+  }
+}
