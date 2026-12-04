@@ -2,9 +2,11 @@
 <!-- PPIC - Booking History (Foundry): daftar booking per proses asal, urut tanggal > produk > serial.
      Pengganti report Crystal Synchro "PPIC - Booking History" (SumBookingHistory.rpt; BookingHistory.rpt lama = versi tanpa Note/Material).
      Param: p_from_date, p_to_date (DATE, inklusif), p_process (opsional; id resource asal, 0 = semua; before script mengisi 0 bila kosong).
-     Sumber GMS: thbook/tdbook di resource Foundry (mhresource grup 1253); Book By = thbook.inputby; Job Number = tsproductionorder.idno;
-     Mould ID = Tag ID (thproductiontag.idno, = Lot_Number Synchro) lewat tdbook.tagid atau tag terakhir serial (tdproductiontag);
-     Batch ID = heat/melt number (thbook.heatno booking melting serial); Notes = thproductiontag.note (keputusan Tommy); Material = msitem.abmengineermaterialid.
+     Sumber GMS: thbook/tdbook di resource Foundry (mhresource grup 1253); Book By = app_users.full_name (username = thbook.inputby; bila tidak ada pemakai yang cocok, tampil inputby); Job Number = tsproductionorder.idno;
+     Tag ID (thproductiontag.idno, = Lot_Number Synchro) lewat tdbook.tagid atau tag terakhir serial (tdproductiontag);
+     Batch ID = heat/melt number (thbook.heatno): booking Melting dicatat PER TAG dan heat ada di header-nya, jadi dicari dari header booking itu sendiri, lalu dari booking tag yang sama (semua tahap ikut menampilkan heat tag-nya), lalu dari booking per serial (data lama); Notes = thproductiontag.note (keputusan Tommy); Material = msitem.abmengineermaterialid.
+     Product Name = msitem.itemname; Qty = tdbook.qty; Weight = msmethod.estnetweight (metode terbaru yg estnetweight terisi, sama dgn report PPIC);
+     Total Weight = Qty x Weight; subtotal Qty dan Total Weight per proses asal di footer grup. Kolom Mould ID dihapus (permintaan Tommy; isinya sama dgn Tag ID).
      Synchro: judul per proses ("Laporan Booking History : proses asal"), filter proses asal Foundry '01.%'. Query ada di template (data_query kosong). -->
 <jasperReport name="RPT_BOOKING_HISTORY" language="java" pageWidth="842" pageHeight="595" orientation="Landscape" columnWidth="814" whenNoDataType="AllSectionsNoDetail" leftMargin="14" rightMargin="14" topMargin="14" bottomMargin="14" uuid="7d2e5b90-0000-4000-8000-00000000f000">
 	<parameter name="p_from_date" class="java.time.LocalDate"/>
@@ -14,6 +16,10 @@
   SELECT d.serialid, MAX(NULLIF(hb.heatno, '')) AS heatno
     FROM tdbook d JOIN thbook hb ON hb.id = d.thbookid
    WHERE d.serialid IS NOT NULL GROUP BY d.serialid),
+heat_tag AS (
+  SELECT d.tagid, MAX(NULLIF(hb.heatno, '')) AS heatno
+    FROM tdbook d JOIN thbook hb ON hb.id = d.thbookid
+   WHERE d.tagid IS NOT NULL GROUP BY d.tagid),
 tag AS (
   SELECT DISTINCT ON (dt.tsproductionserialid) dt.tsproductionserialid AS serialid, dt.thproductiontagid
     FROM tdproductiontag dt
@@ -21,12 +27,15 @@ tag AS (
 SELECT (a.bookdate AT TIME ZONE 'Asia/Jakarta') AS book_time,
        c.name AS from_process,
        COALESCE(NULLIF(i.itemcode, ''), i.itemname) AS product_code,
+       i.itemname AS product_name,
        s.idno AS serial_no,
-       a.inputby AS book_by,
+       d.qty::numeric AS qty,
+       w.estnetweight::numeric AS est_wt,
+       d.qty * w.estnetweight AS total_wt,
+       COALESCE(u.full_name, a.inputby) AS book_by,
        o.idno AS job_number,
        t.idno AS tag_id,
-       t.idno AS mould_id,
-       h.heatno AS batch_id,
+       COALESCE(NULLIF(a.heatno, ''), ht.heatno, h.heatno) AS batch_id,
        t.note AS notes,
        i.abmengineermaterialid AS material
   FROM thbook a
@@ -39,21 +48,31 @@ SELECT (a.bookdate AT TIME ZONE 'Asia/Jakarta') AS book_time,
   LEFT JOIN heat h ON h.serialid = d.serialid
   LEFT JOIN tag tg ON tg.serialid = d.serialid
   LEFT JOIN thproductiontag t ON t.id = COALESCE(d.tagid, tg.thproductiontagid)
+  LEFT JOIN heat_tag ht ON ht.tagid = t.id
+  LEFT JOIN public.app_users u ON u.username = a.inputby
+  LEFT JOIN LATERAL (SELECT m.estnetweight FROM msmethod m
+                      WHERE m.itemid = o.itemid AND m.estnetweight IS NOT NULL
+                      ORDER BY m.id DESC LIMIT 1) w ON true
  WHERE (a.bookdate AT TIME ZONE 'Asia/Jakarta')::date BETWEEN $P{p_from_date} AND $P{p_to_date}
    AND ($P{p_process}::bigint = 0 OR r.msresourceid = $P{p_process}::bigint)
  ORDER BY c.name, a.bookdate, COALESCE(i.itemcode, i.itemname), s.idno]]></query>
 	<field name="book_time" class="java.sql.Timestamp"/>
 	<field name="from_process" class="java.lang.String"/>
 	<field name="product_code" class="java.lang.String"/>
+	<field name="product_name" class="java.lang.String"/>
 	<field name="serial_no" class="java.lang.String"/>
+	<field name="qty" class="java.math.BigDecimal"/>
+	<field name="est_wt" class="java.math.BigDecimal"/>
+	<field name="total_wt" class="java.math.BigDecimal"/>
 	<field name="book_by" class="java.lang.String"/>
 	<field name="job_number" class="java.lang.String"/>
 	<field name="tag_id" class="java.lang.String"/>
-	<field name="mould_id" class="java.lang.String"/>
 	<field name="batch_id" class="java.lang.String"/>
 	<field name="notes" class="java.lang.String"/>
 	<field name="material" class="java.lang.String"/>
 	<variable name="grp_count" class="java.lang.Integer" resetType="Group" resetGroup="g_stage" calculation="Count"><expression><![CDATA[$F{book_time}]]></expression></variable>
+	<variable name="grp_qty" class="java.math.BigDecimal" resetType="Group" resetGroup="g_stage" calculation="Sum"><expression><![CDATA[$F{qty}]]></expression></variable>
+	<variable name="grp_wt" class="java.math.BigDecimal" resetType="Group" resetGroup="g_stage" calculation="Sum"><expression><![CDATA[$F{total_wt}]]></expression></variable>
 	<group name="g_stage">
 		<expression><![CDATA[$F{from_process}]]></expression>
 		<groupHeader>
@@ -66,8 +85,19 @@ SELECT (a.bookdate AT TIME ZONE 'Asia/Jakarta') AS book_time,
 		</groupHeader>
 		<groupFooter>
 			<band height="18">
-				<element kind="textField" uuid="7d2e5b90-0000-4000-8000-00000000f024" x="0" y="2" width="814" height="14" fontName="Arial" fontSize="9" bold="true" vTextAlign="Middle">
+				<element kind="textField" uuid="7d2e5b90-0000-4000-8000-00000000f129" x="0" y="2" width="140" height="14" fontName="Arial" fontSize="8" bold="true" vTextAlign="Middle">
 					<expression><![CDATA["Total Records : " + $V{grp_count}]]></expression>
+				</element>
+				<element kind="textField" uuid="7d2e5b90-0000-4000-8000-00000000f130" x="144" y="2" width="120" height="14" fontName="Arial" fontSize="8" bold="true" hTextAlign="Right" vTextAlign="Middle">
+					<expression><![CDATA["Total " + $F{from_process}]]></expression>
+				</element>
+				<element kind="textField" uuid="7d2e5b90-0000-4000-8000-00000000f131" x="266" y="2" width="60" height="14" fontName="Arial" fontSize="8" bold="true" blankWhenNull="true" hTextAlign="Right" vTextAlign="Middle" pattern="#,##0">
+					<expression><![CDATA[$V{grp_qty}]]></expression>
+					<box leftPadding="4" rightPadding="3"><topPen lineWidth="0.75"/></box>
+				</element>
+				<element kind="textField" uuid="7d2e5b90-0000-4000-8000-00000000f132" x="326" y="2" width="92" height="14" fontName="Arial" fontSize="8" bold="true" blankWhenNull="true" hTextAlign="Right" vTextAlign="Middle" pattern="#,##0.00">
+					<expression><![CDATA[$V{grp_wt}]]></expression>
+					<box leftPadding="4" rightPadding="3"><topPen lineWidth="0.75"/></box>
 				</element>
 			</band>
 		</groupFooter>
@@ -86,97 +116,121 @@ SELECT (a.bookdate AT TIME ZONE 'Asia/Jakarta') AS book_time,
 			<expression><![CDATA["Period : " + (($P{p_from_date} == null || $P{p_to_date} == null) ? "" : $P{p_from_date}.format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy")) + " s/d " + $P{p_to_date}.format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy")))]]></expression>
 		</element>
 	</title>
-	<columnHeader height="16">
-		<element kind="staticText" uuid="7d2e5b90-0000-4000-8000-00000000f001" x="0" y="0" width="30" height="16" fontName="Arial" fontSize="9" bold="true" hTextAlign="Center" vTextAlign="Middle">
+	<columnHeader height="30">
+		<element kind="staticText" uuid="7d2e5b90-0000-4000-8000-00000000f101" x="0" y="0" width="22" height="30" fontName="Arial" fontSize="8" bold="true" hTextAlign="Center" vTextAlign="Middle">
 			<text><![CDATA[NO.]]></text>
-			<box leftPadding="3"><topPen lineWidth="0.75"/><leftPen lineWidth="0.75"/><bottomPen lineWidth="0.75"/></box>
+			<box leftPadding="4" rightPadding="3"><topPen lineWidth="0.75"/><leftPen lineWidth="0.75"/><bottomPen lineWidth="0.75"/></box>
 		</element>
-		<element kind="staticText" uuid="7d2e5b90-0000-4000-8000-00000000f003" x="30" y="0" width="72" height="16" fontName="Arial" fontSize="9" bold="true" hTextAlign="Left" vTextAlign="Middle">
+		<element kind="staticText" uuid="7d2e5b90-0000-4000-8000-00000000f103" x="22" y="0" width="50" height="30" fontName="Arial" fontSize="8" bold="true" hTextAlign="Left" vTextAlign="Middle">
 			<text><![CDATA[DATE]]></text>
-			<box leftPadding="3"><topPen lineWidth="0.75"/><leftPen lineWidth="0.75"/><bottomPen lineWidth="0.75"/></box>
+			<box leftPadding="4" rightPadding="3"><topPen lineWidth="0.75"/><leftPen lineWidth="0.75"/><bottomPen lineWidth="0.75"/></box>
 		</element>
-		<element kind="staticText" uuid="7d2e5b90-0000-4000-8000-00000000f005" x="102" y="0" width="110" height="16" fontName="Arial" fontSize="9" bold="true" hTextAlign="Left" vTextAlign="Middle">
+		<element kind="staticText" uuid="7d2e5b90-0000-4000-8000-00000000f105" x="72" y="0" width="72" height="30" fontName="Arial" fontSize="8" bold="true" hTextAlign="Left" vTextAlign="Middle">
 			<text><![CDATA[PRODUCT CODE]]></text>
-			<box leftPadding="3"><topPen lineWidth="0.75"/><leftPen lineWidth="0.75"/><bottomPen lineWidth="0.75"/></box>
+			<box leftPadding="4" rightPadding="3"><topPen lineWidth="0.75"/><leftPen lineWidth="0.75"/><bottomPen lineWidth="0.75"/></box>
 		</element>
-		<element kind="staticText" uuid="7d2e5b90-0000-4000-8000-00000000f007" x="212" y="0" width="80" height="16" fontName="Arial" fontSize="9" bold="true" hTextAlign="Left" vTextAlign="Middle">
+		<element kind="staticText" uuid="7d2e5b90-0000-4000-8000-00000000f107" x="144" y="0" width="120" height="30" fontName="Arial" fontSize="8" bold="true" hTextAlign="Left" vTextAlign="Middle">
+			<text><![CDATA[PRODUCT NAME]]></text>
+			<box leftPadding="4" rightPadding="3"><topPen lineWidth="0.75"/><leftPen lineWidth="0.75"/><bottomPen lineWidth="0.75"/></box>
+		</element>
+		<element kind="staticText" uuid="7d2e5b90-0000-4000-8000-00000000f109" x="264" y="0" width="38" height="30" fontName="Arial" fontSize="8" bold="true" hTextAlign="Left" vTextAlign="Middle">
 			<text><![CDATA[SERIAL NO]]></text>
-			<box leftPadding="3"><topPen lineWidth="0.75"/><leftPen lineWidth="0.75"/><bottomPen lineWidth="0.75"/></box>
+			<box leftPadding="4" rightPadding="3"><topPen lineWidth="0.75"/><leftPen lineWidth="0.75"/><bottomPen lineWidth="0.75"/></box>
 		</element>
-		<element kind="staticText" uuid="7d2e5b90-0000-4000-8000-00000000f009" x="292" y="0" width="72" height="16" fontName="Arial" fontSize="9" bold="true" hTextAlign="Left" vTextAlign="Middle">
+		<element kind="staticText" uuid="7d2e5b90-0000-4000-8000-00000000f111" x="302" y="0" width="24" height="30" fontName="Arial" fontSize="8" bold="true" hTextAlign="Right" vTextAlign="Middle">
+			<text><![CDATA[QTY]]></text>
+			<box leftPadding="4" rightPadding="3"><topPen lineWidth="0.75"/><leftPen lineWidth="0.75"/><bottomPen lineWidth="0.75"/></box>
+		</element>
+		<element kind="staticText" uuid="7d2e5b90-0000-4000-8000-00000000f113" x="326" y="0" width="44" height="30" fontName="Arial" fontSize="8" bold="true" hTextAlign="Right" vTextAlign="Middle">
+			<text><![CDATA[WEIGHT (KG)]]></text>
+			<box leftPadding="4" rightPadding="3"><topPen lineWidth="0.75"/><leftPen lineWidth="0.75"/><bottomPen lineWidth="0.75"/></box>
+		</element>
+		<element kind="staticText" uuid="7d2e5b90-0000-4000-8000-00000000f115" x="370" y="0" width="48" height="30" fontName="Arial" fontSize="8" bold="true" hTextAlign="Right" vTextAlign="Middle">
+			<text><![CDATA[TOTAL WEIGHT (KG)]]></text>
+			<box leftPadding="4" rightPadding="3"><topPen lineWidth="0.75"/><leftPen lineWidth="0.75"/><bottomPen lineWidth="0.75"/></box>
+		</element>
+		<element kind="staticText" uuid="7d2e5b90-0000-4000-8000-00000000f117" x="418" y="0" width="92" height="30" fontName="Arial" fontSize="8" bold="true" hTextAlign="Left" vTextAlign="Middle">
 			<text><![CDATA[BOOK BY]]></text>
-			<box leftPadding="3"><topPen lineWidth="0.75"/><leftPen lineWidth="0.75"/><bottomPen lineWidth="0.75"/></box>
+			<box leftPadding="4" rightPadding="3"><topPen lineWidth="0.75"/><leftPen lineWidth="0.75"/><bottomPen lineWidth="0.75"/></box>
 		</element>
-		<element kind="staticText" uuid="7d2e5b90-0000-4000-8000-00000000f011" x="364" y="0" width="88" height="16" fontName="Arial" fontSize="9" bold="true" hTextAlign="Left" vTextAlign="Middle">
+		<element kind="staticText" uuid="7d2e5b90-0000-4000-8000-00000000f119" x="510" y="0" width="82" height="30" fontName="Arial" fontSize="8" bold="true" hTextAlign="Left" vTextAlign="Middle">
 			<text><![CDATA[JOB NUMBER]]></text>
-			<box leftPadding="3"><topPen lineWidth="0.75"/><leftPen lineWidth="0.75"/><bottomPen lineWidth="0.75"/></box>
+			<box leftPadding="4" rightPadding="3"><topPen lineWidth="0.75"/><leftPen lineWidth="0.75"/><bottomPen lineWidth="0.75"/></box>
 		</element>
-		<element kind="staticText" uuid="7d2e5b90-0000-4000-8000-00000000f013" x="452" y="0" width="70" height="16" fontName="Arial" fontSize="9" bold="true" hTextAlign="Left" vTextAlign="Middle">
+		<element kind="staticText" uuid="7d2e5b90-0000-4000-8000-00000000f121" x="592" y="0" width="52" height="30" fontName="Arial" fontSize="8" bold="true" hTextAlign="Left" vTextAlign="Middle">
 			<text><![CDATA[TAG ID]]></text>
-			<box leftPadding="3"><topPen lineWidth="0.75"/><leftPen lineWidth="0.75"/><bottomPen lineWidth="0.75"/></box>
+			<box leftPadding="4" rightPadding="3"><topPen lineWidth="0.75"/><leftPen lineWidth="0.75"/><bottomPen lineWidth="0.75"/></box>
 		</element>
-		<element kind="staticText" uuid="7d2e5b90-0000-4000-8000-00000000f015" x="522" y="0" width="70" height="16" fontName="Arial" fontSize="9" bold="true" hTextAlign="Left" vTextAlign="Middle">
-			<text><![CDATA[MOULD ID]]></text>
-			<box leftPadding="3"><topPen lineWidth="0.75"/><leftPen lineWidth="0.75"/><bottomPen lineWidth="0.75"/></box>
-		</element>
-		<element kind="staticText" uuid="7d2e5b90-0000-4000-8000-00000000f017" x="592" y="0" width="70" height="16" fontName="Arial" fontSize="9" bold="true" hTextAlign="Left" vTextAlign="Middle">
+		<element kind="staticText" uuid="7d2e5b90-0000-4000-8000-00000000f123" x="644" y="0" width="54" height="30" fontName="Arial" fontSize="8" bold="true" hTextAlign="Left" vTextAlign="Middle">
 			<text><![CDATA[BATCH ID]]></text>
-			<box leftPadding="3"><topPen lineWidth="0.75"/><leftPen lineWidth="0.75"/><bottomPen lineWidth="0.75"/></box>
+			<box leftPadding="4" rightPadding="3"><topPen lineWidth="0.75"/><leftPen lineWidth="0.75"/><bottomPen lineWidth="0.75"/></box>
 		</element>
-		<element kind="staticText" uuid="7d2e5b90-0000-4000-8000-00000000f019" x="662" y="0" width="90" height="16" fontName="Arial" fontSize="9" bold="true" hTextAlign="Left" vTextAlign="Middle">
+		<element kind="staticText" uuid="7d2e5b90-0000-4000-8000-00000000f125" x="698" y="0" width="60" height="30" fontName="Arial" fontSize="8" bold="true" hTextAlign="Left" vTextAlign="Middle">
 			<text><![CDATA[NOTES]]></text>
-			<box leftPadding="3"><topPen lineWidth="0.75"/><leftPen lineWidth="0.75"/><bottomPen lineWidth="0.75"/></box>
+			<box leftPadding="4" rightPadding="3"><topPen lineWidth="0.75"/><leftPen lineWidth="0.75"/><bottomPen lineWidth="0.75"/></box>
 		</element>
-		<element kind="staticText" uuid="7d2e5b90-0000-4000-8000-00000000f021" x="752" y="0" width="62" height="16" fontName="Arial" fontSize="9" bold="true" hTextAlign="Left" vTextAlign="Middle">
+		<element kind="staticText" uuid="7d2e5b90-0000-4000-8000-00000000f127" x="758" y="0" width="56" height="30" fontName="Arial" fontSize="8" bold="true" hTextAlign="Left" vTextAlign="Middle">
 			<text><![CDATA[MATERIAL]]></text>
-			<box leftPadding="3"><topPen lineWidth="0.75"/><leftPen lineWidth="0.75"/><bottomPen lineWidth="0.75"/><rightPen lineWidth="0.75"/></box>
+			<box leftPadding="4" rightPadding="3"><topPen lineWidth="0.75"/><leftPen lineWidth="0.75"/><bottomPen lineWidth="0.75"/><rightPen lineWidth="0.75"/></box>
 		</element>
 	</columnHeader>
 	<detail>
 		<band height="14">
-			<element kind="textField" uuid="7d2e5b90-0000-4000-8000-00000000f002" x="0" y="0" width="30" height="14" fontName="Arial" fontSize="9" blankWhenNull="true" hTextAlign="Center" vTextAlign="Middle">
+			<element kind="textField" uuid="7d2e5b90-0000-4000-8000-00000000f102" x="0" y="0" width="22" height="14" stretchType="ContainerHeight" fontName="Arial" fontSize="8" blankWhenNull="true" hTextAlign="Center" vTextAlign="Middle">
 				<expression><![CDATA[$V{grp_count}]]></expression>
-				<box leftPadding="3"><leftPen lineWidth="0.75"/><bottomPen lineWidth="0.75"/></box>
+				<box leftPadding="4" rightPadding="3"><leftPen lineWidth="0.75"/><bottomPen lineWidth="0.75"/></box>
 			</element>
-			<element kind="textField" uuid="7d2e5b90-0000-4000-8000-00000000f004" x="30" y="0" width="72" height="14" fontName="Arial" fontSize="9" blankWhenNull="true" hTextAlign="Left" vTextAlign="Middle" pattern="dd/MM/yyyy">
+			<element kind="textField" uuid="7d2e5b90-0000-4000-8000-00000000f104" x="22" y="0" width="50" height="14" stretchType="ContainerHeight" fontName="Arial" fontSize="8" blankWhenNull="true" hTextAlign="Left" vTextAlign="Middle" pattern="dd/MM/yyyy">
 				<expression><![CDATA[$F{book_time}]]></expression>
-				<box leftPadding="3"><leftPen lineWidth="0.75"/><bottomPen lineWidth="0.75"/></box>
+				<box leftPadding="4" rightPadding="3"><leftPen lineWidth="0.75"/><bottomPen lineWidth="0.75"/></box>
 			</element>
-			<element kind="textField" uuid="7d2e5b90-0000-4000-8000-00000000f006" x="102" y="0" width="110" height="14" fontName="Arial" fontSize="9" blankWhenNull="true" hTextAlign="Left" vTextAlign="Middle">
+			<element kind="textField" uuid="7d2e5b90-0000-4000-8000-00000000f106" x="72" y="0" width="72" height="14" stretchType="ContainerHeight" fontName="Arial" fontSize="8" blankWhenNull="true" hTextAlign="Left" vTextAlign="Middle">
 				<expression><![CDATA[$F{product_code}]]></expression>
-				<box leftPadding="3"><leftPen lineWidth="0.75"/><bottomPen lineWidth="0.75"/></box>
+				<box leftPadding="4" rightPadding="3"><leftPen lineWidth="0.75"/><bottomPen lineWidth="0.75"/></box>
 			</element>
-			<element kind="textField" uuid="7d2e5b90-0000-4000-8000-00000000f008" x="212" y="0" width="80" height="14" fontName="Arial" fontSize="9" blankWhenNull="true" hTextAlign="Left" vTextAlign="Middle">
+			<element kind="textField" uuid="7d2e5b90-0000-4000-8000-00000000f108" x="144" y="0" width="120" height="14" stretchType="ContainerHeight" fontName="Arial" fontSize="8" blankWhenNull="true" hTextAlign="Left" vTextAlign="Middle" textAdjust="StretchHeight">
+				<expression><![CDATA[$F{product_name}]]></expression>
+				<box leftPadding="4" rightPadding="3"><leftPen lineWidth="0.75"/><bottomPen lineWidth="0.75"/></box>
+			</element>
+			<element kind="textField" uuid="7d2e5b90-0000-4000-8000-00000000f110" x="264" y="0" width="38" height="14" stretchType="ContainerHeight" fontName="Arial" fontSize="8" blankWhenNull="true" hTextAlign="Left" vTextAlign="Middle">
 				<expression><![CDATA[$F{serial_no}]]></expression>
-				<box leftPadding="3"><leftPen lineWidth="0.75"/><bottomPen lineWidth="0.75"/></box>
+				<box leftPadding="4" rightPadding="3"><leftPen lineWidth="0.75"/><bottomPen lineWidth="0.75"/></box>
 			</element>
-			<element kind="textField" uuid="7d2e5b90-0000-4000-8000-00000000f010" x="292" y="0" width="72" height="14" fontName="Arial" fontSize="9" blankWhenNull="true" hTextAlign="Left" vTextAlign="Middle">
+			<element kind="textField" uuid="7d2e5b90-0000-4000-8000-00000000f112" x="302" y="0" width="24" height="14" stretchType="ContainerHeight" fontName="Arial" fontSize="8" blankWhenNull="true" hTextAlign="Right" vTextAlign="Middle" pattern="#,##0">
+				<expression><![CDATA[$F{qty}]]></expression>
+				<box leftPadding="4" rightPadding="3"><leftPen lineWidth="0.75"/><bottomPen lineWidth="0.75"/></box>
+			</element>
+			<element kind="textField" uuid="7d2e5b90-0000-4000-8000-00000000f114" x="326" y="0" width="44" height="14" stretchType="ContainerHeight" fontName="Arial" fontSize="8" blankWhenNull="true" hTextAlign="Right" vTextAlign="Middle" pattern="#,##0.00">
+				<expression><![CDATA[$F{est_wt}]]></expression>
+				<box leftPadding="4" rightPadding="3"><leftPen lineWidth="0.75"/><bottomPen lineWidth="0.75"/></box>
+			</element>
+			<element kind="textField" uuid="7d2e5b90-0000-4000-8000-00000000f116" x="370" y="0" width="48" height="14" stretchType="ContainerHeight" fontName="Arial" fontSize="8" blankWhenNull="true" hTextAlign="Right" vTextAlign="Middle" pattern="#,##0.00">
+				<expression><![CDATA[$F{total_wt}]]></expression>
+				<box leftPadding="4" rightPadding="3"><leftPen lineWidth="0.75"/><bottomPen lineWidth="0.75"/></box>
+			</element>
+			<element kind="textField" uuid="7d2e5b90-0000-4000-8000-00000000f118" x="418" y="0" width="92" height="14" stretchType="ContainerHeight" fontName="Arial" fontSize="8" blankWhenNull="true" hTextAlign="Left" vTextAlign="Middle" textAdjust="StretchHeight">
 				<expression><![CDATA[$F{book_by}]]></expression>
-				<box leftPadding="3"><leftPen lineWidth="0.75"/><bottomPen lineWidth="0.75"/></box>
+				<box leftPadding="4" rightPadding="3"><leftPen lineWidth="0.75"/><bottomPen lineWidth="0.75"/></box>
 			</element>
-			<element kind="textField" uuid="7d2e5b90-0000-4000-8000-00000000f012" x="364" y="0" width="88" height="14" fontName="Arial" fontSize="9" blankWhenNull="true" hTextAlign="Left" vTextAlign="Middle">
+			<element kind="textField" uuid="7d2e5b90-0000-4000-8000-00000000f120" x="510" y="0" width="82" height="14" stretchType="ContainerHeight" fontName="Arial" fontSize="8" blankWhenNull="true" hTextAlign="Left" vTextAlign="Middle" textAdjust="StretchHeight">
 				<expression><![CDATA[$F{job_number}]]></expression>
-				<box leftPadding="3"><leftPen lineWidth="0.75"/><bottomPen lineWidth="0.75"/></box>
+				<box leftPadding="4" rightPadding="3"><leftPen lineWidth="0.75"/><bottomPen lineWidth="0.75"/></box>
 			</element>
-			<element kind="textField" uuid="7d2e5b90-0000-4000-8000-00000000f014" x="452" y="0" width="70" height="14" fontName="Arial" fontSize="9" blankWhenNull="true" hTextAlign="Left" vTextAlign="Middle">
+			<element kind="textField" uuid="7d2e5b90-0000-4000-8000-00000000f122" x="592" y="0" width="52" height="14" stretchType="ContainerHeight" fontName="Arial" fontSize="8" blankWhenNull="true" hTextAlign="Left" vTextAlign="Middle">
 				<expression><![CDATA[$F{tag_id}]]></expression>
-				<box leftPadding="3"><leftPen lineWidth="0.75"/><bottomPen lineWidth="0.75"/></box>
+				<box leftPadding="4" rightPadding="3"><leftPen lineWidth="0.75"/><bottomPen lineWidth="0.75"/></box>
 			</element>
-			<element kind="textField" uuid="7d2e5b90-0000-4000-8000-00000000f016" x="522" y="0" width="70" height="14" fontName="Arial" fontSize="9" blankWhenNull="true" hTextAlign="Left" vTextAlign="Middle">
-				<expression><![CDATA[$F{mould_id}]]></expression>
-				<box leftPadding="3"><leftPen lineWidth="0.75"/><bottomPen lineWidth="0.75"/></box>
-			</element>
-			<element kind="textField" uuid="7d2e5b90-0000-4000-8000-00000000f018" x="592" y="0" width="70" height="14" fontName="Arial" fontSize="9" blankWhenNull="true" hTextAlign="Left" vTextAlign="Middle">
+			<element kind="textField" uuid="7d2e5b90-0000-4000-8000-00000000f124" x="644" y="0" width="54" height="14" stretchType="ContainerHeight" fontName="Arial" fontSize="8" blankWhenNull="true" hTextAlign="Left" vTextAlign="Middle">
 				<expression><![CDATA[$F{batch_id}]]></expression>
-				<box leftPadding="3"><leftPen lineWidth="0.75"/><bottomPen lineWidth="0.75"/></box>
+				<box leftPadding="4" rightPadding="3"><leftPen lineWidth="0.75"/><bottomPen lineWidth="0.75"/></box>
 			</element>
-			<element kind="textField" uuid="7d2e5b90-0000-4000-8000-00000000f020" x="662" y="0" width="90" height="14" fontName="Arial" fontSize="9" blankWhenNull="true" hTextAlign="Left" vTextAlign="Middle">
+			<element kind="textField" uuid="7d2e5b90-0000-4000-8000-00000000f126" x="698" y="0" width="60" height="14" stretchType="ContainerHeight" fontName="Arial" fontSize="8" blankWhenNull="true" hTextAlign="Left" vTextAlign="Middle" textAdjust="StretchHeight">
 				<expression><![CDATA[$F{notes}]]></expression>
-				<box leftPadding="3"><leftPen lineWidth="0.75"/><bottomPen lineWidth="0.75"/></box>
+				<box leftPadding="4" rightPadding="3"><leftPen lineWidth="0.75"/><bottomPen lineWidth="0.75"/></box>
 			</element>
-			<element kind="textField" uuid="7d2e5b90-0000-4000-8000-00000000f022" x="752" y="0" width="62" height="14" fontName="Arial" fontSize="9" blankWhenNull="true" hTextAlign="Left" vTextAlign="Middle">
+			<element kind="textField" uuid="7d2e5b90-0000-4000-8000-00000000f128" x="758" y="0" width="56" height="14" stretchType="ContainerHeight" fontName="Arial" fontSize="8" blankWhenNull="true" hTextAlign="Left" vTextAlign="Middle">
 				<expression><![CDATA[$F{material}]]></expression>
-				<box leftPadding="3"><leftPen lineWidth="0.75"/><bottomPen lineWidth="0.75"/><rightPen lineWidth="0.75"/></box>
+				<box leftPadding="4" rightPadding="3"><leftPen lineWidth="0.75"/><bottomPen lineWidth="0.75"/><rightPen lineWidth="0.75"/></box>
 			</element>
 		</band>
 	</detail>

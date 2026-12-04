@@ -114,10 +114,17 @@ public class JasperRenderer implements ReportRenderer {
         }
     }
 
-    private JasperPrint fill(ReportContext ctx) throws JRException {
+    /**
+     * @param ignorePagination true untuk ekspor Excel: tanpa paginasi, footer halaman ("Page x of y") dan judul kolom
+     *                         tidak ikut tercetak di tengah data tiap ganti halaman. PDF tetap berhalaman.
+     */
+    private JasperPrint fill(ReportContext ctx, boolean ignorePagination) throws JRException {
         JasperReport jr = templates.loadCompiled(ctx.template());
         Map<String, Object> params = ctx.params() != null ? new HashMap<>(ctx.params()) : new HashMap<>();
         coerceCollectionParams(jr, params);
+        if (ignorePagination) {
+            params.put(JRParameter.IS_IGNORE_PAGINATION, true);
+        }
 
         // Opt-in: hanya template yang mendeklarasikan parameter STANDARD_LOCALE memakai locale angka Standard Format;
         // template lain tetap memakai locale server seperti sebelumnya.
@@ -177,8 +184,9 @@ public class JasperRenderer implements ReportRenderer {
     @Override
     public ReportOutput export(ReportContext ctx, String format) {
         try {
-            JasperPrint print = fill(ctx);
-            if ("XLSX".equalsIgnoreCase(format)) {
+            boolean xlsx = "XLSX".equalsIgnoreCase(format);
+            JasperPrint print = fill(ctx, xlsx);
+            if (xlsx) {
                 ByteArrayOutputStream out = new ByteArrayOutputStream();
                 JRXlsxExporter exporter = new JRXlsxExporter();
                 exporter.setExporterInput(new SimpleExporterInput(print));
