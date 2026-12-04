@@ -959,20 +959,30 @@ public class StandardGridUtils {
     // }
 
     public static <T> void enableRowClickSelection(Grid<T> grid) {
+        enableRowClickSelection(grid, true);
+    }
+
+    /**
+     * @param toggleOnClick false: klik biasa tidak mencentang (subform: klik hanya membuka editor);
+     *                      Shift+klik rentang tetap jalan.
+     */
+    public static <T> void enableRowClickSelection(Grid<T> grid, boolean toggleOnClick) {
         if (grid == null
                 || !(grid.getSelectionModel() instanceof com.vaadin.flow.component.grid.GridMultiSelectionModel))
             return;
 
         // 1. Java Listener for Normal Clicks (Single Selection Toggle)
-        grid.addItemClickListener(event -> {
-            if (!event.isShiftKey()) {
-                if (grid.getSelectedItems().contains(event.getItem())) {
-                    grid.deselect(event.getItem());
-                } else {
-                    grid.select(event.getItem());
+        if (toggleOnClick) {
+            grid.addItemClickListener(event -> {
+                if (!event.isShiftKey()) {
+                    if (grid.getSelectedItems().contains(event.getItem())) {
+                        grid.deselect(event.getItem());
+                    } else {
+                        grid.select(event.getItem());
+                    }
                 }
-            }
-        });
+            });
+        }
 
         // 2. JS Listener untuk Shift+klik (pilih rentang). Titik awal = baris yang terakhir diklik; sesudah
         // Shift+klik, titik awal pindah ke baris yang diklik itu. Shift+klik tanpa titik awal memilih baris itu saja.

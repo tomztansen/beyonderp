@@ -461,14 +461,16 @@ public class SubformGridField extends CustomField<List<Map<String, Object>>> {
 
         btnDelete.addThemeVariants(ButtonVariant.LUMO_ERROR, ButtonVariant.LUMO_SMALL);
 
+        Button btnClearSelection = new Button("Clear Selection", e -> grid.deselectAll());
+        btnClearSelection.addThemeVariants(ButtonVariant.LUMO_TERTIARY, ButtonVariant.LUMO_SMALL);
+        btnClearSelection.setEnabled(false);
+
         Button btnResetSubformGrid = new com.vaadinerp.components.SafeButton("Reset Layout Grid", VaadinIcon.ROTATE_LEFT.create());
         btnResetSubformGrid.addThemeVariants(ButtonVariant.LUMO_TERTIARY, ButtonVariant.LUMO_SMALL);
         btnResetSubformGrid.addClickListener(e -> {
             if (childFormDef != null) {
                 dataService.resetUserGridOrder(childFormDef.getFormCode(), "subformGrid");
                 dataService.resetUserGridOrder(childFormDef.getFormCode(), WIDTH_GRID_ID);
-                grid.setSelectionMode(Grid.SelectionMode.MULTI);
-                com.vaadinerp.components.StandardGridUtils.enableRowClickSelection(grid);
                 columnToFieldNameMap.clear();
                 colGetterMap.clear();
                 editorComponents.clear();
@@ -479,7 +481,7 @@ public class SubformGridField extends CustomField<List<Map<String, Object>>> {
             }
         });
 
-        toolbar.add(btnAdd, btnDelete, extraActionsContainer);
+        toolbar.add(btnAdd, btnDelete, btnClearSelection, extraActionsContainer);
 
         refreshExtraActions();
 
@@ -496,7 +498,13 @@ public class SubformGridField extends CustomField<List<Map<String, Object>>> {
         grid.setWidthFull();
         grid.addThemeVariants(GridVariant.LUMO_ROW_STRIPES, GridVariant.LUMO_COMPACT);
         grid.setSelectionMode(Grid.SelectionMode.MULTI);
-        com.vaadinerp.components.StandardGridUtils.enableRowClickSelection(grid);
+        // Klik baris hanya membuka editor: tombol Delete subform tanpa konfirmasi. Shift+klik tetap memilih rentang.
+        com.vaadinerp.components.StandardGridUtils.enableRowClickSelection(grid, false);
+        grid.addSelectionListener(event -> {
+            int count = event.getAllSelectedItems().size();
+            btnClearSelection.setText(count == 0 ? "Clear Selection" : "Clear Selection (" + count + ")");
+            btnClearSelection.setEnabled(count > 0);
+        });
         grid.setMultiSort(true);
         grid.setAllRowsVisible(true);
         grid.setPageSize(50);
@@ -1041,8 +1049,6 @@ public class SubformGridField extends CustomField<List<Map<String, Object>>> {
         loadSavedWidths();
 
         com.vaadinerp.components.StandardGridUtils.cleanGridBeforeRebuild(grid);
-        grid.setSelectionMode(Grid.SelectionMode.MULTI);
-        com.vaadinerp.components.StandardGridUtils.enableRowClickSelection(grid);
         grid.setMultiSort(true);
 
         List<FieldMeta> childFields = childFormDef.getFields().stream()
