@@ -189,6 +189,11 @@ public class GenericFormView extends VerticalLayout implements HasUrlParameter<S
 
     private java.util.Map<String, FilterCriteria> filterValues = new java.util.HashMap<>();
 
+    /** Saringan dari link/menu (FILTER_*); tetap berlaku setelah Clear Filter. */
+    private java.util.Map<String, FilterCriteria> linkFilters = new java.util.HashMap<>();
+    /** Kolom -> aksi mengosongkan kotak filternya, diisi saat baris filter dibangun. */
+    private final java.util.Map<String, Runnable> filterResets = new java.util.LinkedHashMap<>();
+
     /** Kolom terkunci dari parameter awal _FIXED_<kolom>=<nilai> (lihat FixedParams). */
     private Map<String, String> fixedValues = new java.util.LinkedHashMap<>();
 
@@ -312,7 +317,7 @@ public class GenericFormView extends VerticalLayout implements HasUrlParameter<S
         grid.setMinHeight("300px");
         grid.setSelectionMode(Grid.SelectionMode.MULTI);
         com.vaadinerp.components.StandardGridUtils.enableRowClickSelection(grid);
-        grid.setPageSize(25);
+        grid.setPageSize(75);
         com.vaadinerp.components.StandardGridUtils.enableCellClipboardCopy(grid);
 
         // Setup TabSheet layouts
@@ -1508,11 +1513,13 @@ public class GenericFormView extends VerticalLayout implements HasUrlParameter<S
                 }
             } else if (extra instanceof Map<?, ?> mapExtra) {
                 boolean needsFilterApply = false;
+                java.util.Set<String> linkKeys = new java.util.LinkedHashSet<>();
                 if (FixedParams.has(mapExtra)) {
                     // Parameter terkunci menggantikan yang lama (tab yang sama bisa dibuka ulang untuk kategori lain).
                     fixedValues = FixedParams.parse(mapExtra);
                     needsFilterApply = true;
                 }
+                GridFilterReset.clearForLink(filterValues, mapExtra.keySet(), filterResets);
                 for (Map.Entry<?, ?> entry : mapExtra.entrySet()) {
                     String key = entry.getKey() != null ? entry.getKey().toString().trim() : "";
                     Object val = entry.getValue();
@@ -1551,6 +1558,7 @@ public class GenericFormView extends VerticalLayout implements HasUrlParameter<S
                             filterValues.put(fieldName, criteria);
                         }
                         criteria.operator = val != null ? val.toString() : "Contains";
+                        linkKeys.add(fieldName);
                         needsFilterApply = true;
                     } else if (key.toUpperCase().startsWith("FILTER_")) {
                         String fieldName = key.substring(7);
@@ -1569,6 +1577,7 @@ public class GenericFormView extends VerticalLayout implements HasUrlParameter<S
                             filterValues.put(fieldName, criteria);
                         }
                         criteria.value = val != null ? val.toString() : "";
+                        linkKeys.add(fieldName);
                         needsFilterApply = true;
                         com.vaadin.flow.component.notification.Notification.show(
                                 "Filter applied: " + fieldName + " " + criteria.operator + " " + criteria.value, 3000,
@@ -1576,6 +1585,9 @@ public class GenericFormView extends VerticalLayout implements HasUrlParameter<S
                     } else {
                         applySingleParameter(key, val);
                     }
+                }
+                if (!linkKeys.isEmpty()) {
+                    linkFilters = GridFilterReset.snapshot(filterValues, linkKeys);
                 }
                 if (needsFilterApply) {
                     if (paginationBar != null)
@@ -2114,6 +2126,22 @@ public class GenericFormView extends VerticalLayout implements HasUrlParameter<S
             Notification.show("Grid layout reset to default!", 2000, Notification.Position.BOTTOM_END);
         });
 
+        // Clear Filter tidak membangun ulang grid, jadi centang, sort, freeze, dan lebar kolom tetap.
+        filterResets.clear();
+        Button btnClearFilter = new com.vaadinerp.components.SafeButton("Clear Filter",
+                VaadinIcon.CLOSE_CIRCLE_O.create());
+        btnClearFilter.addThemeVariants(com.vaadin.flow.component.button.ButtonVariant.LUMO_TERTIARY,
+                com.vaadin.flow.component.button.ButtonVariant.LUMO_SMALL);
+        btnClearFilter.addClickListener(e -> {
+            boolean changed = GridFilterReset.run(filterValues, linkFilters, filterResets);
+            // Hasil sama dan sudah di halaman pertama: tidak perlu query ulang
+            if (!changed && (paginationBar == null || paginationBar.getOffset() == 0))
+                return;
+            if (paginationBar != null)
+                paginationBar.resetPage();
+            applyFilters();
+        });
+
         com.vaadin.flow.component.html.Anchor btnExportExcel = com.vaadinerp.components.StandardGridUtils
                 .createExportExcelButton(grid, currentFormCode != null ? currentFormCode + "_export" : "data_export",
                         colGetterMap,
@@ -2183,8 +2211,19 @@ public class GenericFormView extends VerticalLayout implements HasUrlParameter<S
             }
         });
 
+        Button btnClearSelection = new Button("Clear Selection", e -> grid.deselectAll());
+        btnClearSelection.addThemeVariants(com.vaadin.flow.component.button.ButtonVariant.LUMO_TERTIARY,
+                com.vaadin.flow.component.button.ButtonVariant.LUMO_SMALL);
+        java.util.function.IntConsumer showSelectedCount = count -> {
+            btnClearSelection.setText(count > 0 ? "Clear Selection (" + count + ")" : "Clear Selection");
+            btnClearSelection.setEnabled(count > 0);
+        };
+        showSelectedCount.accept(grid.getSelectedItems().size());
+
         gridSelectAllReg = grid.addSelectionListener(e -> {
-            if (e.getAllSelectedItems().isEmpty()) {
+            int count = e.getAllSelectedItems().size();
+            showSelectedCount.accept(count);
+            if (count == 0) {
                 cbPilihSemuaHalIni.setValue(false);
                 cbPilihSemua.setValue(false);
             }
@@ -2192,7 +2231,8 @@ public class GenericFormView extends VerticalLayout implements HasUrlParameter<S
 
         gridToolbar.setAlignItems(com.vaadin.flow.component.orderedlayout.FlexComponent.Alignment.CENTER);
         gridToolbar.getStyle().set("flex-wrap", "nowrap").set("overflow-x", "auto");
-        gridToolbar.add(sectionTitle, boxHalIni, boxAll, btnExportExcel, btnResetGridToolbar);
+        gridToolbar.add(sectionTitle, boxHalIni, boxAll, btnClearSelection, btnClearFilter, btnExportExcel,
+                btnResetGridToolbar);
 
         // Double Click Listener to load data into form and switch tab
         auth = securityService != null
@@ -2435,9 +2475,15 @@ public class GenericFormView extends VerticalLayout implements HasUrlParameter<S
                 filterCombo.setPrefixComponent(filterButton);
 
                 criteria.operator = "Equals";
+                filterResets.put(fieldName, () -> {
+                    filterCombo.clear();
+                    criteria.operator = "Equals";
+                    criteria.value = "";
+                });
 
                 filterCombo.addValueChangeListener(e -> {
                     if (e.isFromClient()) {
+                        criteria.operator = "Equals"; // sesuai kontrol, bukan sisa saringan dari link
                         if ("Y".equals(e.getValue())) {
                             criteria.value = "true";
                         } else if ("N".equals(e.getValue())) {
@@ -2461,7 +2507,8 @@ public class GenericFormView extends VerticalLayout implements HasUrlParameter<S
                             if (paginationBar != null)
                                 paginationBar.resetPage();
                             applyFilters();
-                        }));
+                        },
+                        reset -> filterResets.put(fieldName, reset)));
             } else {
                 TextField filterField = new TextField();
                 filterField.setPlaceholder("Filter...");
@@ -2495,6 +2542,13 @@ public class GenericFormView extends VerticalLayout implements HasUrlParameter<S
                     }
                 };
 
+                filterResets.put(fieldName, () -> {
+                    criteria.operator = "Contains";
+                    criteria.value = "";
+                    applyOperatorUI.run(); // lepas readonly sisa operator Blank / Not blank
+                    filterField.clear();
+                });
+
                 com.vaadin.flow.component.ComponentEventListener<com.vaadin.flow.component.ClickEvent<com.vaadin.flow.component.contextmenu.MenuItem>> listener = event -> {
                     if (event.getSource().getText() != null) {
                         criteria.operator = event.getSource().getText();
@@ -2527,6 +2581,8 @@ public class GenericFormView extends VerticalLayout implements HasUrlParameter<S
 
                 filterField.addValueChangeListener(e -> {
                     if (e.isFromClient()) {
+                        // Operator yang tampil di kontrol; saringan dari link tidak mengubah tampilan itu
+                        criteria.operator = filterButton.getElement().getProperty("title");
                         criteria.value = e.getValue();
                         if (paginationBar != null)
                             paginationBar.resetPage();
@@ -2856,6 +2912,9 @@ public class GenericFormView extends VerticalLayout implements HasUrlParameter<S
     private void updateGridDataProvider() {
         if (currentFormDef == null)
             return;
+        // Grid meminta jumlah baris juga saat baris dicentang/dilepas. Hasil hitung disimpan sampai datanya
+        // diminta dimuat ulang (refreshAll / data provider baru), supaya centang tidak menjalankan query.
+        java.util.concurrent.atomic.AtomicReference<Long> cachedTotal = new java.util.concurrent.atomic.AtomicReference<>();
         com.vaadin.flow.data.provider.CallbackDataProvider<Map<String, Object>, Void> dataProvider = new com.vaadin.flow.data.provider.CallbackDataProvider<>(
                 query -> {
                     int queryOffset = query.getOffset();
@@ -2884,15 +2943,15 @@ public class GenericFormView extends VerticalLayout implements HasUrlParameter<S
                     return chunk.stream();
                 },
                 query -> {
-                    long total = dynamicDataService.countGridData(currentFormDef, effectiveFilters());
-                    if (paginationBar != null) {
-                        paginationBar.setTotalRecords(total);
-                        long pageLimit = paginationBar.getLimit();
-                        long remaining = total - paginationBar.getOffset();
-                        if (remaining < 0)
-                            remaining = 0;
-                        return (int) Math.min(pageLimit, remaining);
+                    Long total = cachedTotal.get();
+                    if (total == null) {
+                        total = dynamicDataService.countGridData(currentFormDef, effectiveFilters());
+                        cachedTotal.set(total);
+                        if (paginationBar != null)
+                            paginationBar.setTotalRecords(total);
                     }
+                    if (paginationBar != null)
+                        return paginationBar.getCurrentPageRecordCount();
                     return (int) Math.min(total, Integer.MAX_VALUE);
                 },
                 item -> {
@@ -2904,6 +2963,7 @@ public class GenericFormView extends VerticalLayout implements HasUrlParameter<S
                     Object pkVal = item.get(pk);
                     return pkVal != null ? pkVal : System.identityHashCode(item);
                 });
+        dataProvider.addDataProviderListener(e -> cachedTotal.set(null));
         grid.setDataProvider(dataProvider);
         com.vaadinerp.components.StandardGridUtils.attachSelectAllHeader(grid, () -> {
             if (currentFormDef == null)

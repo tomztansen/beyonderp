@@ -137,6 +137,10 @@ public class PaginationBar extends HorizontalLayout {
         return currentPage;
     }
 
+    public int getCurrentPageRecordCount() {
+        return (int) Math.min(getLimit(), Math.max(0L, totalRecords - getOffset()));
+    }
+
     public void resetPage() {
         this.currentPage = 0;
     }

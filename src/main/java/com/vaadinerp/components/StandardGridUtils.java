@@ -70,6 +70,17 @@ public class StandardGridUtils {
      */
     public static Component buildDateFilterCell(Consumer<String> operatorSink, Consumer<String> valueSink,
             Runnable onChange) {
+        return buildDateFilterCell(operatorSink, valueSink, onChange, reset -> {
+        });
+    }
+
+    /**
+     * Sama dengan di atas, plus menyetor aksi "kosongkan sel ini" lewat {@code resetSink} (dipakai tombol
+     * Clear Filter). Aksi itu mengembalikan operator ke Equals dan mengosongkan nilai tanpa memicu
+     * {@code onChange}, supaya pemanggil cukup query sekali setelah semua kolom dikosongkan.
+     */
+    public static Component buildDateFilterCell(Consumer<String> operatorSink, Consumer<String> valueSink,
+            Runnable onChange, Consumer<Runnable> resetSink) {
         DatePicker singlePicker = buildSmallDatePicker("Filter...");
 
         Button filterButton = new Button(VaadinIcon.FILTER.create());
@@ -219,6 +230,18 @@ public class StandardGridUtils {
         cell.setWidthFull();
         cell.setFlexGrow(1, singlePicker);
         cell.setFlexGrow(1, rangeField);
+
+        resetSink.accept(() -> {
+            uiOperator[0] = DATE_OP_EQUALS;
+            rangeValue[0] = "";
+            rangeField.clear();
+            fromPicker.clear();
+            toPicker.clear();
+            singlePicker.clear();
+            applyOperatorUi.run();
+            operatorSink.accept(DATE_OP_EQUALS);
+            valueSink.accept("");
+        });
         return cell;
     }
 
