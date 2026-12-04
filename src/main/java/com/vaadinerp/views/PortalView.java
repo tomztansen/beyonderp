@@ -1212,17 +1212,23 @@ public class PortalView extends AppLayout {
 
         headerLayout.add(titleSpan, createTabCloseButton(() -> closeTabById(tabId)));
 
-        Tab tab = tabSheet.add(headerLayout, content);
-        openTabs.put(tabId, tab);
-        com.vaadin.flow.component.ComponentUtil.setData(tab, TAB_DUP_ACTION, duplicateAction);
+        Tab previous = deselectForAdd();
+        try {
+            Tab tab = tabSheet.add(headerLayout, content);
+            openTabs.put(tabId, tab);
+            com.vaadin.flow.component.ComponentUtil.setData(tab, TAB_DUP_ACTION, duplicateAction);
 
-        // Context Menu untuk Tab (Klik Kanan)
-        com.vaadin.flow.component.contextmenu.ContextMenu contextMenu = new com.vaadin.flow.component.contextmenu.ContextMenu(
-                tab);
-        fillTabMenu(contextMenu, () -> tab);
-        com.vaadin.flow.component.ComponentUtil.setData(tab, TAB_CONTEXT_MENU, contextMenu);
+            // Context Menu untuk Tab (Klik Kanan)
+            com.vaadin.flow.component.contextmenu.ContextMenu contextMenu = new com.vaadin.flow.component.contextmenu.ContextMenu(
+                    tab);
+            fillTabMenu(contextMenu, () -> tab);
+            com.vaadin.flow.component.ComponentUtil.setData(tab, TAB_CONTEXT_MENU, contextMenu);
 
-        tabSheet.setSelectedTab(tab);
+            tabSheet.setSelectedTab(tab);
+        } catch (RuntimeException e) {
+            restoreSelection(previous);
+            throw e;
+        }
     }
 
     private static final String TAB_DUP_ACTION = "tabDuplicateAction";
@@ -1296,19 +1302,56 @@ public class PortalView extends AppLayout {
      * dengan id sama = refresh.
      */
     public void openComponentTab(String tabId, String title, Component content) {
-        if (openTabs.containsKey(tabId)) {
-            closeTabById(tabId); // refresh isi
-        } else if (tabLimitReached()) {
+        boolean refresh = openTabs.containsKey(tabId);
+        if (!refresh && tabLimitReached()) {
             return;
         }
-        Div header = new Div();
-        header.getStyle().set("display", "flex").set("align-items", "center").set("gap", "6px");
-        Span titleSpan = new Span(title);
-        titleSpan.getStyle().set("font-size", "0.9rem");
-        header.add(titleSpan, createTabCloseButton(() -> closeTabById(tabId)));
-        Tab tab = tabSheet.add(header, content);
-        openTabs.put(tabId, tab);
-        tabSheet.setSelectedTab(tab);
+        // Pilihan dilepas SEBELUM tab lama ditutup: menghapus tab bisa menggeser pilihan dan memicu reload
+        // grid di tab asal, sama seperti add() (lihat deselectForAdd).
+        Tab previous = deselectForAdd();
+        try {
+            if (refresh) {
+                closeTabById(tabId); // refresh isi
+            }
+            Div header = new Div();
+            header.getStyle().set("display", "flex").set("align-items", "center").set("gap", "6px");
+            Span titleSpan = new Span(title);
+            titleSpan.getStyle().set("font-size", "0.9rem");
+            header.add(titleSpan, createTabCloseButton(() -> closeTabById(tabId)));
+            Tab tab = tabSheet.add(header, content);
+            openTabs.put(tabId, tab);
+            tabSheet.setSelectedTab(tab);
+        } catch (RuntimeException e) {
+            restoreSelection(previous);
+            throw e;
+        }
+    }
+
+    /**
+     * Lepas pilihan tab sebelum tab baru ditambahkan. TabSheet.add() menjalankan updateContent(), yang memanggil
+     * Element.setEnabled(true) pada panel yang sedang terpilih (Vaadin 24.10.7) tanpa memeriksa apakah statusnya
+     * berubah; Grid menjawabnya dengan DataCommunicator.reset(), jadi COUNT + halaman pertama grid tab yang
+     * ditinggalkan ikut diulang. Panel yang tidak terpilih hanya dinonaktifkan lewat StateNode, tanpa
+     * pemberitahuan. Memilih kembali tab lama tetap memuat ulang grid-nya seperti biasa.
+     *
+     * @return tab yang tadinya terpilih, untuk restoreSelection bila penambahan gagal
+     */
+    private Tab deselectForAdd() {
+        Tab previous = tabSheet.getSelectedTab();
+        tabSheet.setSelectedTab(null);
+        return previous;
+    }
+
+    /** Pulihkan pilihan bila penambahan tab gagal, supaya layar tidak tertinggal tanpa tab terpilih. */
+    private void restoreSelection(Tab previous) {
+        if (tabSheet.getSelectedTab() != null) {
+            return;
+        }
+        if (previous != null && tabSheet.getIndexOf(previous) >= 0) {
+            tabSheet.setSelectedTab(previous);
+        } else if (tabSheet.getTabCount() > 0) {
+            tabSheet.setSelectedIndex(0);
+        }
     }
 
     public void closeTabById(String tabId) {
