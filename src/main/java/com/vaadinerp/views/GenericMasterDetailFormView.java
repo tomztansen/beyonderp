@@ -1341,6 +1341,7 @@ public class GenericMasterDetailFormView extends VerticalLayout implements HasUr
                         Map<String, Object> freshRecord = dynamicDataService.fetchLovRecord(srcTable, pk, idVal);
                         if (freshRecord != null) {
                             formBinder.setBean(new HashMap<>(freshRecord));
+                            com.vaadinerp.components.LovHeaderDetail.syncAll(formBinder.getBean(), formComponents);
                             evaluateFormulas();
 
                             detailsList.clear();
@@ -1464,6 +1465,7 @@ public class GenericMasterDetailFormView extends VerticalLayout implements HasUr
             } finally {
                 isLoadingExistingData = false;
             }
+            com.vaadinerp.components.LovHeaderDetail.syncAll(formBinder.getBean(), formComponents);
             setAllFieldsReadOnly(false);
             updateFieldsReadonlyStatus(false);
             evaluateFormulas();
@@ -1518,6 +1520,7 @@ public class GenericMasterDetailFormView extends VerticalLayout implements HasUr
             } finally {
                 isLoadingExistingData = false;
             }
+            com.vaadinerp.components.LovHeaderDetail.syncAll(formBinder.getBean(), formComponents);
             updateFieldsReadonlyStatus(false);
             evaluateFormulas();
 
@@ -3496,34 +3499,7 @@ public class GenericMasterDetailFormView extends VerticalLayout implements HasUr
                     if (storeValue != null && !(storeValue instanceof Map)) {
                         putValueCaseInsensitive(map, field.getFieldName() + ".id", storeValue);
                     }
-                    String dispLabel = null;
-                    Map<String, Object> selMap = null;
-                    if (editComponent instanceof com.vaadinerp.components.BandboxField<?, ?> bandbox) {
-                        dispLabel = bandbox.getDisplayLabel();
-                        Object selItem = bandbox.getSelectedItem();
-                        if (selItem instanceof Map)
-                            selMap = (Map<String, Object>) selItem;
-                    } else if (editComponent instanceof com.vaadinerp.components.LovComboBox lovCombo) {
-                        dispLabel = lovCombo.getDisplayLabel();
-                        selMap = lovCombo.getSelectedRecord();
-                    } else if (editComponent instanceof com.vaadinerp.components.LovSelect lovSel) {
-                        dispLabel = lovSel.getDisplayLabel();
-                        selMap = lovSel.getSelectedRecord();
-                    } else if (editComponent instanceof com.vaadinerp.components.LovChosenBox lovChosen) {
-                        dispLabel = lovChosen.getDisplayLabel();
-                    }
-                    if (dispLabel != null) {
-                        putValueCaseInsensitive(map, field.getFieldName() + "_label", dispLabel);
-                    }
-                    if (selMap != null) {
-                        putValueCaseInsensitive(map, field.getFieldName() + "_record", selMap);
-                        for (Map.Entry<String, Object> entry : selMap.entrySet()) {
-                            if (entry.getKey() != null && entry.getValue() != null) {
-                                putValueCaseInsensitive(map, field.getFieldName() + "." + entry.getKey(),
-                                        entry.getValue());
-                            }
-                        }
-                    }
+                    com.vaadinerp.components.LovHeaderDetail.sync(map, field.getFieldName(), editComponent);
                 });
         hasValue.addValueChangeListener(e -> {
             Map<String, Object> bean = binder.getBean();
@@ -3536,34 +3512,7 @@ public class GenericMasterDetailFormView extends VerticalLayout implements HasUr
                 if (liveValue != null && !(liveValue instanceof Map)) {
                     putValueCaseInsensitive(bean, field.getFieldName() + ".id", liveValue);
                 }
-                String dispLabel = null;
-                Map<String, Object> selMap = null;
-                if (editComponent instanceof com.vaadinerp.components.BandboxField<?, ?> bandbox) {
-                    dispLabel = bandbox.getDisplayLabel();
-                    Object selItem = bandbox.getSelectedItem();
-                    if (selItem instanceof Map)
-                        selMap = (Map<String, Object>) selItem;
-                } else if (editComponent instanceof com.vaadinerp.components.LovComboBox lovCombo) {
-                    dispLabel = lovCombo.getDisplayLabel();
-                    selMap = lovCombo.getSelectedRecord();
-                } else if (editComponent instanceof com.vaadinerp.components.LovSelect lovSel) {
-                    dispLabel = lovSel.getDisplayLabel();
-                    selMap = lovSel.getSelectedRecord();
-                } else if (editComponent instanceof com.vaadinerp.components.LovChosenBox lovChosen) {
-                    dispLabel = lovChosen.getDisplayLabel();
-                }
-                if (dispLabel != null) {
-                    putValueCaseInsensitive(bean, field.getFieldName() + "_label", dispLabel);
-                }
-                if (selMap != null) {
-                    putValueCaseInsensitive(bean, field.getFieldName() + "_record", selMap);
-                    for (Map.Entry<String, Object> entry : selMap.entrySet()) {
-                        if (entry.getKey() != null && entry.getValue() != null) {
-                            putValueCaseInsensitive(bean, field.getFieldName() + "." + entry.getKey(),
-                                    entry.getValue());
-                        }
-                    }
-                }
+                com.vaadinerp.components.LovHeaderDetail.sync(bean, field.getFieldName(), editComponent);
             }
         });
     }
