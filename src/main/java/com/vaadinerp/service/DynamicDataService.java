@@ -769,7 +769,8 @@ public class DynamicDataService {
         if (isCustomSelectQuery(trimmed)) {
             try {
                 String safeQuery = validateAndSanitizeSelectQuery(trimmed);
-                String sql = "SELECT * FROM ( " + safeQuery + " ) AS subquery LIMIT 1";
+                // LIMIT 0: hanya metadata yang dibaca. LIMIT 1 tetap menjalankan view (view serial: 4-7 detik).
+                String sql = "SELECT * FROM ( " + safeQuery + " ) AS subquery LIMIT 0";
                 return jdbcTemplate.query(sql, rs -> {
                     List<String> cols = new ArrayList<>();
                     if (rs != null) {

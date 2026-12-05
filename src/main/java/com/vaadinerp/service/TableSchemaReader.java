@@ -87,12 +87,13 @@ public class TableSchemaReader {
 
     private List<Map<String, Object>> fetchSchemaDetailsForQuery(String queryOrTable) {
         try {
+            // LIMIT 0: hanya metadata yang dibaca, view yang berat tidak perlu dijalankan.
             String sql;
             if (DynamicDataService.isCustomSelectQuery(queryOrTable)) {
                 String safeQuery = DynamicDataService.validateAndSanitizeSelectQuery(queryOrTable);
-                sql = "SELECT * FROM ( " + safeQuery + " ) AS subquery LIMIT 1";
+                sql = "SELECT * FROM ( " + safeQuery + " ) AS subquery LIMIT 0";
             } else {
-                sql = "SELECT * FROM " + queryOrTable + " LIMIT 1";
+                sql = "SELECT * FROM " + queryOrTable + " LIMIT 0";
             }
             return jdbcTemplate.query(sql, rs -> {
                 List<Map<String, Object>> cols = new ArrayList<>();
