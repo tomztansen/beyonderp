@@ -3947,14 +3947,20 @@ public class DynamicDataService {
         String sVal = value.toString().trim();
         if (isCustomSelectQuery(trimmed)) {
             sql.append("SELECT * FROM ( ").append(validateAndSanitizeSelectQuery(trimmed))
-                    .append(" ) AS subquery WHERE CAST(").append(valueColumn).append(" AS text) = ? LIMIT 1");
+                    .append(" ) AS subquery WHERE CAST(").append(valueColumn).append(" AS text) = ?");
         } else {
             sql.append("SELECT * FROM ").append(getLovQualifiedTableName(trimmed)).append(" WHERE CAST(")
-                    .append(valueColumn).append(" AS text) = ? LIMIT 1");
+                    .append(valueColumn).append(" AS text) = ?");
         }
 
         try {
-            List<Map<String, Object>> list = jdbcTemplate.queryForList(sql.toString(), sVal);
+            // Satu baris lewat setMaxRows(1), BUKAN "LIMIT 1" di SQL. Dengan LIMIT 1 PostgreSQL memilih rencana
+            // "cepat berhenti" (nested loop) yang di view berat jauh lebih lambat: edit FO_PRD_SN via
+            // v_production_serial2 23-27 s vs 0,4 s, label LOV v_production_serial 2,1 s vs 0,1 s (diukur di
+            // live 5 Des 2026, driver 42.7.7). Server tetap berhenti setelah 1 baris.
+            String sqlText = sql.toString();
+            List<Map<String, Object>> list = jdbcTemplate.query(new SingleRowStatement(sqlText, sVal),
+                    new org.springframework.jdbc.core.ColumnMapRowMapper());
             if (list != null && !list.isEmpty()) {
                 return list.get(0);
             }
@@ -3962,6 +3968,25 @@ public class DynamicDataService {
             e.printStackTrace();
         }
         return null;
+    }
+
+    /** PreparedStatement 1 parameter dengan setMaxRows(1); SqlProvider supaya SQL tetap tercatat di log DEBUG. */
+    private record SingleRowStatement(String sql, String param)
+            implements org.springframework.jdbc.core.PreparedStatementCreator,
+            org.springframework.jdbc.core.SqlProvider {
+        @Override
+        public java.sql.PreparedStatement createPreparedStatement(java.sql.Connection con)
+                throws java.sql.SQLException {
+            java.sql.PreparedStatement ps = con.prepareStatement(sql);
+            ps.setMaxRows(1);
+            ps.setString(1, param);
+            return ps;
+        }
+
+        @Override
+        public String getSql() {
+            return sql;
+        }
     }
 
     public List<Map<String, Object>> fetchAllLovRecords(com.vaadinerp.meta.LovMeta lovMeta) {
