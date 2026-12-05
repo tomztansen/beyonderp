@@ -609,6 +609,13 @@ vaadin-horizontal-layout[style*="f3f4f6"] {
     transition: box-shadow 0.2s ease !important;
 }
 
+/* Layar sempit/zoom besar: menu samping melayang (overlay) hanya ber-z-index 2, sehingga toolbar sticky (100)
+   tampil di atas menu. Naikkan menu + latar gelapnya di atas toolbar; mode menu biasa tidak terpengaruh. */
+vaadin-app-layout[overlay]::part(drawer),
+vaadin-app-layout[overlay]::part(backdrop) {
+    z-index: 200;
+}
+
 /* ==========================================================================
    VAADIN DIALOG & OVERLAYS Z-INDEX FIX
    Pastikan semua modal (Dialog, ComboBox, Notification) berada jauh di atas
@@ -699,6 +706,39 @@ vaadin-tabsheet [slot="tabs"] {
     padding-top: 0;
     /* Samakan dengan padding-left panel di atas supaya tab sejajar dengan grid. */
     padding-left: 0;
+}
+
+/* Nama perusahaan di header tidak boleh terlipat (3 baris menimpa baris tab). */
+.gms-navbar-title {
+    white-space: nowrap;
+    flex-shrink: 0;
+}
+
+/* Lebar menengah (jendela sempit / zoom besar, di atas ukuran HP): header tidak muat,
+   jadi info sekunder disembunyikan dan nama user dipotong dengan "...". */
+@media (min-width: 601px) and (max-width: 1100px) {
+    .gms-navbar {
+        padding-right: 8px !important;
+        overflow-x: auto !important;
+        overflow-y: hidden !important;
+    }
+
+    .gms-navbar-title {
+        font-size: 1rem !important;
+    }
+
+    .gms-navbar-username {
+        display: block;
+        max-width: 110px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .gms-navbar-ip,
+    .gms-navbar-role {
+        display: none !important;
+    }
 }
 
 /* ==========================================================================
