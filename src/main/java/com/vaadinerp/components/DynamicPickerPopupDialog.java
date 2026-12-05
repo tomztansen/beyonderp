@@ -30,6 +30,14 @@ public class DynamicPickerPopupDialog extends Dialog {
     private final TextField searchField;
     private final Map<String, String> columnFilters = new HashMap<>();
 
+    // Susunan kolom per user disimpan per sumber data (kode LOV), jadi tombol dengan sumber yang sama berbagi susunan.
+    private static final String ORDER_GRID_ID = "pickerGrid";
+    private static final String WIDTHS_GRID_ID = "pickerGridWidths";
+    private final Map<Grid.Column<Map<String, Object>>, String> columnFields = new LinkedHashMap<>(); // urutan bawaan
+    private final Map<Grid.Column<Map<String, Object>>, String> defaultWidths = new HashMap<>();
+    private final Set<Grid.Column<Map<String, Object>>> defaultAutoWidth = new HashSet<>();
+    private final Map<String, Integer> savedWidths = new HashMap<>();
+
     public DynamicPickerPopupDialog(FormActionMeta actionMeta,
             DynamicDataService dataService,
             Map<String, Object> headerRecord,
@@ -64,7 +72,10 @@ public class DynamicPickerPopupDialog extends Dialog {
 
         Button refreshBtn = new com.vaadinerp.components.SafeButton("Refresh", VaadinIcon.REFRESH.create(), e -> loadData());
 
-        HorizontalLayout searchToolbar = new HorizontalLayout(searchField, refreshBtn);
+        Button resetLayoutBtn = new com.vaadinerp.components.SafeButton("Reset Layout Grid",
+                VaadinIcon.ROTATE_LEFT.create(), e -> resetColumnLayout());
+
+        HorizontalLayout searchToolbar = new HorizontalLayout(searchField, refreshBtn, resetLayoutBtn);
         searchToolbar.setWidthFull();
         searchToolbar.setFlexGrow(1, searchField);
 
@@ -210,6 +221,55 @@ public class DynamicPickerPopupDialog extends Dialog {
             });
             filterRow.getCell(col).setComponent(filterField);
         });
+
+        attachColumnLayout(lovCode, columnsMap);
+    }
+
+    private void attachColumnLayout(String lovCode, Map<String, Grid.Column<Map<String, Object>>> columnsMap) {
+        columnsMap.forEach((name, col) -> {
+            columnFields.put(col, name);
+            defaultWidths.put(col, col.getWidth());
+            if (col.isAutoWidth()) {
+                defaultAutoWidth.add(col);
+            }
+        });
+        grid.setColumnReorderingAllowed(true);
+        StandardGridUtils.applySafeColumnOrder(grid, columnFields,
+                dataService.getUserGridOrder(lovCode, ORDER_GRID_ID));
+        savedWidths.putAll(StandardGridUtils
+                .parseColumnWidths(dataService.getUserGridOrder(lovCode, WIDTHS_GRID_ID)));
+        StandardGridUtils.applyColumnWidths(columnFields, savedWidths);
+
+        // Hanya perubahan dari pengguna yang disimpan; setColumnOrder dari kode juga memicu event ini.
+        grid.addColumnReorderListener(event -> {
+            if (!event.isFromClient()) {
+                return;
+            }
+            dataService.saveUserGridOrder(lovCode, ORDER_GRID_ID,
+                    event.getColumns().stream().map(columnFields::get).filter(Objects::nonNull).toList());
+            Notification.show("Column order saved", 1500, Notification.Position.BOTTOM_END);
+        });
+        grid.addColumnResizeListener(event -> {
+            Grid.Column<Map<String, Object>> resized = event.getResizedColumn();
+            String fieldName = resized != null ? columnFields.get(resized) : null;
+            Integer px = resized != null ? StandardGridUtils.columnWidthPx(resized.getWidth()) : null;
+            if (fieldName == null || px == null) {
+                return;
+            }
+            savedWidths.put(fieldName, px);
+            dataService.saveUserGridOrder(lovCode, WIDTHS_GRID_ID, StandardGridUtils.formatColumnWidths(savedWidths));
+        });
+    }
+
+    private void resetColumnLayout() {
+        String lovCode = actionMeta.getSourceLovCode();
+        dataService.resetUserGridOrder(lovCode, ORDER_GRID_ID);
+        dataService.resetUserGridOrder(lovCode, WIDTHS_GRID_ID);
+        savedWidths.clear();
+        grid.setColumnOrder(new ArrayList<>(columnFields.keySet()));
+        columnFields.keySet().forEach(col -> col.setWidth(defaultWidths.get(col))
+                .setAutoWidth(defaultAutoWidth.contains(col)).setFlexGrow(1));
+        grid.recalculateColumnWidths();
     }
 
     private void loadData() {
