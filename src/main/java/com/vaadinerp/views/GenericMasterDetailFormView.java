@@ -2086,9 +2086,7 @@ public class GenericMasterDetailFormView extends VerticalLayout implements HasUr
         com.vaadin.flow.component.html.Span lblPilihSemuaHalIni = new com.vaadin.flow.component.html.Span(
                 "Select All (This Page)");
         lblPilihSemuaHalIni.getStyle().set("font-size", "var(--lumo-font-size-s)").set("font-weight", "500")
-                .set("cursor", "pointer").set("user-select", "none").set("white-space", "nowrap");
-        lblPilihSemuaHalIni.addClickListener(
-                e -> cbPilihSemuaHalIni.setValue(!Boolean.TRUE.equals(cbPilihSemuaHalIni.getValue())));
+                .set("user-select", "none").set("white-space", "nowrap");
 
         HorizontalLayout boxHalIni = new HorizontalLayout(cbPilihSemuaHalIni, lblPilihSemuaHalIni);
         boxHalIni.setAlignItems(com.vaadin.flow.component.orderedlayout.FlexComponent.Alignment.CENTER);
@@ -2098,8 +2096,7 @@ public class GenericMasterDetailFormView extends VerticalLayout implements HasUr
         com.vaadin.flow.component.checkbox.Checkbox cbPilihSemua = new com.vaadin.flow.component.checkbox.Checkbox();
         com.vaadin.flow.component.html.Span lblPilihSemua = new com.vaadin.flow.component.html.Span("Select All");
         lblPilihSemua.getStyle().set("font-size", "var(--lumo-font-size-s)").set("font-weight", "500")
-                .set("cursor", "pointer").set("user-select", "none").set("white-space", "nowrap");
-        lblPilihSemua.addClickListener(e -> cbPilihSemua.setValue(!Boolean.TRUE.equals(cbPilihSemua.getValue())));
+                .set("user-select", "none").set("white-space", "nowrap");
 
         HorizontalLayout boxAll = new HorizontalLayout(cbPilihSemua, lblPilihSemua);
         boxAll.setAlignItems(com.vaadin.flow.component.orderedlayout.FlexComponent.Alignment.CENTER);

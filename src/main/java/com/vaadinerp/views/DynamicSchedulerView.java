@@ -709,8 +709,6 @@ public class DynamicSchedulerView extends VerticalLayout implements HasUrlParame
         com.vaadin.flow.component.html.Span chkLabel = new com.vaadin.flow.component.html.Span(
                 "Hide Unassigned Facility");
         chkLabel.getStyle().set("margin-left", "8px").set("font-size", "var(--lumo-font-size-m)");
-        chkLabel.getStyle().set("cursor", "pointer");
-        chkLabel.addClickListener(e -> chkHideUnassigned.setValue(!chkHideUnassigned.getValue()));
 
         com.vaadin.flow.component.orderedlayout.HorizontalLayout chkWrapper = new com.vaadin.flow.component.orderedlayout.HorizontalLayout(
                 chkHideUnassigned, chkLabel);
